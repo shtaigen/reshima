@@ -1,0 +1,54 @@
+# Reshima monorepo .gitignore
+# Based on the github/gitignore templates (Android, Maven), adapted for backend/ and android/.
+# Check every change with: git check-ignore -v -n <paths>
+
+# --- Secrets and machine-local config (never commit) ---
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+keystore.properties
+local.properties
+# Firebase config: ignored by default, as in the official Android template; decided at step 0e.
+google-services.json
+.claude/settings.local.json
+
+# --- Backend (Maven) ---
+# A pattern with a slash in the middle is anchored to the repo root, hence **/ for files inside backend/.
+target/
+pom.xml.tag
+pom.xml.releaseBackup
+pom.xml.versionsBackup
+pom.xml.next
+release.properties
+dependency-reduced-pom.xml
+buildNumber.properties
+**/.mvn/timing.properties
+**/.mvn/wrapper/maven-wrapper.jar
+
+# --- Android (Gradle) ---
+.gradle/
+build/
+.kotlin/
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+output-metadata.json
+*.hprof
+
+# --- IDEs ---
+.idea/
+*.iml
+.vscode/
+.project
+.classpath
+.settings/
+
+# --- Logs and OS files ---
+*.log
+.DS_Store
+Thumbs.db
+desktop.ini

@@ -1,6 +1,6 @@
 # Requirements: Reshima
 
-Status: Draft 3, 2026-11-16 (all open questions answered except hosting details). Nothing is implemented yet.
+Status: Draft 4, 2026-12-06 (release markers aligned with ADR-018; hosting still open). Nothing is implemented yet.
 
 ## Purpose and sources
 
@@ -9,7 +9,7 @@ weekly shopping list. Members add items, the app catches duplicates and offers t
 quantity, everyone sees who added what, someone marks items as bought in the store, and every
 week is kept in the history.
 
-- Store name: "Reshima" (localized names in the store listing are decided at step 3b).
+- Store name: "Reshima" (localized names in the store listing are decided at step 4d).
 - Android application id: `io.github.shtaigen.shoppinglist`. It is permanent in Google Play
   and deliberately does not contain the store name, so the name can change later.
 
@@ -22,7 +22,8 @@ Sources:
   agreed in review ("agreed in review").
 - **GP**: a Google Play policy, checked in the official Play Console Help on 2026-11-16.
 
-Markers: **[MVP]** is part of the first release; **[Later]** is agreed but not in the MVP.
+Markers: **[MVP]** is part of the home version, the first release (ADR-018); **[Store]** is needed only
+for the Google Play release (roadmap Phase 4); **[Later]** is agreed but not in either release.
 
 ---
 
@@ -84,7 +85,7 @@ duplicate (BR-06).
 |---|---|---|
 | FR-01 [MVP] | **Sign in** with a Google account. On the first authenticated request the backend creates the user from the token (Firebase uid, email, display name). | UB, PD (ADR-006) |
 | FR-02 [MVP] | **Sign out** on this device. | PD |
-| FR-03 [MVP] | **Delete my account**, from inside the app and from a web page that works without the app. Deletes the user's personal data. If the user is the last ADMIN of a group, the longest-standing remaining member becomes ADMIN; a group with no members left is deleted. | GP (User Data policy, account deletion), PD (agreed in review) |
+| FR-03 [Store] | **Delete my account**, from inside the app and from a web page that works without the app. Deletes the user's personal data. If the user is the last ADMIN of a group, the longest-standing remaining member becomes ADMIN; a group with no members left is deleted. | GP (User Data policy, account deletion), PD (agreed in review) |
 
 ### Groups and members
 | ID | Requirement | Source |
@@ -172,7 +173,7 @@ Categories (fixed in the MVP): `PRODUCE`, `DAIRY_EGGS`, `MEAT_FISH`, `BAKERY`, `
 4. **History**: archived weeks with the not-bought count, open one with the filter, "Copy not
    bought to this week", "Copy selected" (FR-18, FR-19).
 5. **Group**: members, invites, settings for ADMIN, leave group (FR-06, FR-08..FR-11).
-6. **Settings**: app language (Hebrew, Russian, English), sign out, delete account (FR-02, FR-03).
+6. **Settings**: app language (Hebrew, Russian, English), sign out (FR-02); delete account in the Google Play phase (FR-03).
 
 ---
 
@@ -188,7 +189,7 @@ Categories (fixed in the MVP): `PRODUCE`, `DAIRY_EGGS`, `MEAT_FISH`, `BAKERY`, `
 | NFR-06 | While the list screen is visible, the client refreshes every 5 seconds with a conditional GET (ETag / `If-None-Match`, 304 when nothing changed). No requests while the app is in the background. | PD (ADR-010) |
 | NFR-07 | UI in Hebrew, Russian and English, chosen in the app; full RTL layout for Hebrew. Item text is shown as typed, with bidirectional isolation. | UB, PD (ADR-013) |
 | NFR-08 | The API is documented with OpenAPI (springdoc); each operation lists its 4xx responses. | PD |
-| NFR-09 | A privacy policy is published and linked in the app and in Play Console. | GP |
+| NFR-09 [Store] | A privacy policy is published and linked in the app and in Play Console. | GP |
 | NFR-10 | Development and manual checks run on real Android devices; no emulator is required. | PD (agreed in review) |
 
 ---
@@ -218,4 +219,4 @@ Categories (fixed in the MVP): `PRODUCE`, `DAIRY_EGGS`, `MEAT_FISH`, `BAKERY`, `
 | OQ-07 | Fixed categories or user-defined? | Resolved: fixed in the MVP (section 5). |
 | OQ-08 | Fractional quantities. | Resolved: BR-05. |
 | OQ-09 | Backend hosting. | Partly resolved: a paid plan is acceptable. The provider and region are chosen before the deployment step (ADR-015). |
-| OQ-10 | Publishing. | Resolved: full production release on Google Play. A new personal developer account needs a closed test with at least 12 testers opted in for 14 continuous days before production access, so the closed test starts as soon as the Android MVP is usable, and 12 testers are recruited in advance (ADR-017). |
+| OQ-10 | Publishing. | Resolved: home version first, Google Play later and only if decided (ADR-018). For Google Play: a full production release. A new personal developer account needs a closed test with at least 12 testers opted in for 14 continuous days before production access, so the closed test starts as soon as the Android MVP is usable, and 12 testers are recruited in advance (ADR-017). |

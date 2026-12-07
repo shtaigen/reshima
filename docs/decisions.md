@@ -34,7 +34,7 @@ Status: Accepted (step 1a, commit 6919649)
 - Foreign keys: group data (`memberships`, `invites`, `week_lists`) and `items` of a list are deleted with their parent (`ON DELETE CASCADE`), so deleting a group (FR-03) is one statement. References to the acting user (`items.added_by`, `items.bought_by`, `invites.created_by`) are `ON DELETE SET NULL`; the item keeps the stored name (BR-08). `memberships.user_id` cascades. Every foreign key column has an index (PostgreSQL does not create one).
 - The database also enforces the rules it can hold: enum `CHECK`s, uniques, one ACTIVE list per group (partial unique index, ADR-011), quantity range (BR-05), text lengths (BR-04), `bought_at` set exactly when status is BOUGHT. Rules it cannot hold exactly (BR-04 stripping, BR-05 two decimals: `numeric(6,2)` rounds instead of rejecting) are validated in the service (NFR-04).
 - Column choices (step 1a plan review, 2026-12-07):
-  - `users.email varchar(320)` nullable (the token claim is optional); `users.display_name varchar(100) not null` (the fallback when the token has no name is chosen at step 1b); `firebase_uid varchar(128)` (Firebase limit).
+  - `users.email varchar(320)` nullable (the token claim is optional); `users.display_name varchar(100) not null` (the fallback when the token has no name: ADR-006); `firebase_uid varchar(128)` (Firebase limit).
   - Names copied for BR-08 (`added_by_name`, `bought_by_name`) are `varchar(100)` like `display_name`; `added_by_name` is not null.
   - `items.name_normalized` is `text`: NFKC can make a string much longer, and the length rule is checked on `name`.
   - `groups.close_day_of_week varchar(9)` + `CHECK` of `java.time.DayOfWeek` names; `close_local_time time`; `time_zone varchar(64)`, validity checked in Java with `ZoneId.of`. No database defaults for BR-10 or BR-05: defaults live in one place, the service.
@@ -55,14 +55,28 @@ Status: Planned
 Status: Planned
 
 - One `@RestControllerAdvice` returns RFC 9457 Problem Details for every error; 400 with `errors[{field, message}]` without rejected values; a catch-all 500 with a fixed text; `accept-float-as-int: false`.
+- 401 (no, malformed, expired or otherwise invalid token) and 403 from Spring Security are Problem Details too: our own `AuthenticationEntryPoint` and `AccessDeniedHandler`. The 401 body has a fixed `detail` that does not say which check failed; the header `WWW-Authenticate: Bearer` stays. The reason is logged, never the token.
+- Framework errors go through the same advice (it extends `ResponseEntityExceptionHandler`): unreadable JSON, a float for an integer, wrong types → 400; unknown path → 404; wrong method → 405; wrong media type → 415. `detail` never contains an exception message or an input value.
+- Catch-all: any other exception → 500 with a fixed `detail`, logged with the stack trace.
 - Difference from the previous project: the duplicate 409 (BR-06) carries the existing item in an extension member `duplicate`. Reason: the caller is a member of the group and already sees that item, so nothing leaks, and the client needs it to show the dialog. Other 409s carry no ids.
 
 ## ADR-006: Authentication with Firebase Auth (Google Sign-In)
 Status: Planned
 
-- Decision: the app signs in with Google through Firebase Authentication. The backend is a Spring Security OAuth2 resource server that accepts Firebase ID tokens: RS256, keys from Google's JWKS, issuer `https://securetoken.google.com/<project-id>`, audience `<project-id>`. The exact JWKS URL and claims are checked in the official Firebase documentation at step 1b. The backend issues no tokens and stores no passwords.
+- Decision: the app signs in with Google through Firebase Authentication. The backend is a Spring Security OAuth2 resource server (`spring-boot-starter-security-oauth2-resource-server`) that accepts only Firebase ID tokens. It issues no tokens and stores no passwords. Checked at step 1b in the Firebase documentation ("Verify ID tokens using a third-party JWT library") and in the live discovery document `https://securetoken.google.com/reshima-1/.well-known/openid-configuration`.
+- Token checks (all must pass, otherwise 401):
+  - signature RS256 only, key by `kid` from the JWK Set `https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com` (the `jwks_uri` of the discovery document; the x509 URL in the Firebase page publishes the same keys as certificates);
+  - `iss` = `https://securetoken.google.com/reshima-1`; `aud` contains `reshima-1`;
+  - `exp` in the future, `nbf` (if present) not in the future: Spring's `JwtTimestampValidator`, clock skew 60 s;
+  - `iat` and `auth_time` present and not in the future (60 s skew); `sub` present, not blank, at most 128 characters. Spring does not check these by default, so they are our own validators.
+- Configuration: our own `JwtDecoder` bean (`NimbusJwtDecoder.withJwkSetUri`, RS256) with one validator chain. The project id is a property (`reshima.firebase.project-id: reshima-1`); issuer and audience derive from it, the JWK Set URL is fixed. No call to Google at startup. The JWK Set is cached by Spring (in memory, 5 minutes by default); behaviour on an unknown `kid` (key rotation) is checked in the source during the 1b plan.
+- Tests never use the network: the same validator chain is used with a test RSA key pair and tokens signed in the test.
+- Security: stateless, no session, CSRF off (bearer tokens only, no cookies). Everything under `/api/**` requires a valid token. `/v3/api-docs/**` and `/swagger-ui/**` are open for now (decided for production at step 3a).
 - Firebase project: id `reshima-1`, number `303077156630`, created at step 0e (2026-12-07). Only the Google provider is enabled.
-- User provisioning: on the first authenticated request the user row is created from the token (`sub` = Firebase uid, email, name). Later requests update the display name if it changed.
+- User provisioning (FR-01): every authenticated request resolves the user by `sub` (= `firebase_uid`). If absent, the row is created; concurrent first requests must not fail (insert with `on conflict (firebase_uid) do nothing`, then select). If `email` or the computed display name changed, the row is updated.
+  - `display_name`: claim `name` stripped (Java `strip()`); if blank or absent, the part of `email` before `@`; if that is blank too, `User`. NUL characters are removed; the result is cut to 100 code points without splitting a surrogate pair. Reason: Google accounts almost always have a name; the email part is still recognisable within a family group, and only group members see it.
+  - `email`: claim `email` as given; null if absent or longer than 320 characters. `email_verified` is not stored and not required: email is not used for authorization, and only the Google provider is enabled (ADR-019).
+- Endpoint for step 1b: `GET /api/me` returns `{id, email, displayName}` of the caller (and creates the user on the first call).
 - Why: no passwords, password reset or SMS to build; Firebase refreshes tokens on the device; the account fits Google Play. For the interview: the previous project's ADR said "in production tokens would come from an identity provider via JWKS and only the decoder changes"; here that is done.
 - Alternatives: own email + password with own JWT (more code, more risk); phone number with SMS (cost, abuse protection); Google ID token from Credential Manager verified directly without Firebase (possible, but token refresh becomes our problem, and Firebase is needed for push later anyway).
 

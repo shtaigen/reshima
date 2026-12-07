@@ -83,7 +83,7 @@ duplicate (BR-06).
 ### Account
 | ID | Requirement | Source |
 |---|---|---|
-| FR-01 [MVP] | **Sign in** with a Google account. On the first authenticated request the backend creates the user from the token (Firebase uid, email, display name). | UB, PD (ADR-006) |
+| FR-01 [MVP] | **Sign in** with a Google account. On the first authenticated request the backend creates the user from the token (Firebase uid, email, display name; fallback for a missing name in ADR-006). | UB, PD (ADR-006) |
 | FR-02 [MVP] | **Sign out** on this device. | PD |
 | FR-03 [Store] | **Delete my account**, from inside the app and from a web page that works without the app. Deletes the user's personal data. If the user is the last ADMIN of a group, the longest-standing remaining member becomes ADMIN; a group with no members left is deleted. | GP (User Data policy, account deletion), PD (agreed in review) |
 

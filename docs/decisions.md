@@ -16,7 +16,7 @@ Status: Planned
 - Alternatives: two repositories (cross-cutting changes need two PRs).
 
 ## ADR-002: Backend stack
-Status: Planned
+Status: Accepted (step 1a, commit 6919649)
 
 - Decision: Java 21 LTS, the current Spring Boot line (4.x), PostgreSQL in Docker, Maven wrapper, springdoc for OpenAPI. Exact versions are checked at step 1a.
 - Versions (checked 2026-12-07, step 1a): Spring Boot 4.2.0 (Java 17–27; 4.0 OSS support ends 2026-12-31), Java 21 (Temurin), Flyway as managed by Boot (12.11.0: flyway-core + flyway-database-postgresql, no override), PostgreSQL 18 (`postgres:18.7` image), springdoc-openapi-starter-webmvc-ui 3.2.1, Maven Wrapper 3.3.4 with Maven 3.10.2 (3.10.0 at first, corrected after the plan review: 3.10.2 is current, maven.apache.org/docs/history.html).
@@ -24,7 +24,7 @@ Status: Planned
 - Why: the stack of the previous project, so effort goes into the new domain and the Android client, not into a new backend stack.
 
 ## ADR-003: Schema and persistence
-Status: Planned
+Status: Accepted (step 1a, commit 6919649)
 
 - Flyway owns the schema; `ddl-auto: validate`; applied migrations are never edited.
 - Enum-like columns are `varchar` + `CHECK`, mapped with `@Enumerated(EnumType.STRING)`.

@@ -19,6 +19,8 @@ Status: Planned
 Status: Planned
 
 - Decision: Java 21 LTS, the current Spring Boot line (4.x), PostgreSQL in Docker, Maven wrapper, springdoc for OpenAPI. Exact versions are checked at step 1a.
+- Versions (checked 2026-12-07, step 1a): Spring Boot 4.2.0 (Java 17–27; 4.0 OSS support ends 2026-12-31), Java 21 (Temurin), Flyway as managed by Boot (12.11.0: flyway-core + flyway-database-postgresql, no override), PostgreSQL 18 (`postgres:18.7` image), springdoc-openapi-starter-webmvc-ui 3.2.1, Maven Wrapper 3.3.4 with Maven 3.10.0.
+- Why PostgreSQL 18, not 19: 19.0 is two weeks old and newer than the Flyway version Boot manages; revisit after a 19.x minor release and a Boot/Flyway update.
 - Why: the stack of the previous project, so effort goes into the new domain and the Android client, not into a new backend stack.
 
 ## ADR-003: Schema and persistence

@@ -147,6 +147,7 @@ duplicate (BR-06).
 | BR-13 | Name normalization for duplicates: Unicode NFKC; strip and collapse whitespace by Java rules; lowercase with `Locale.ROOT`; remove Hebrew points (niqqud). Stored in a separate column. | PD (ADR-009) |
 | BR-14 | Editing an item's name, unit, category or note (FR-14) sends the item `version`; a stale version returns 409. Marking bought and changing quantity do not need a version (BR-09, ADR-008). | PD (ADR-008) |
 | BR-15 | Invite codes are random, at least 8 characters from an unambiguous alphabet, belong to one group, expire after 7 days, can be used many times and can be revoked by an ADMIN. | PD (agreed in review) |
+| BR-16 | Group name: required, not blank, at most 50 characters after stripping (Java `strip()`), stored as typed apart from stripping. No NUL characters. | PD (step 1a plan review) |
 
 ---
 

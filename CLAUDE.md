@@ -22,7 +22,7 @@ A shared weekly shopping list for a family or small group: an Android app and a 
 - Language: code, comments, commit messages, docs and prompts in English. App UI strings in English, Hebrew and Russian, with RTL layout for Hebrew (ADR-013).
 
 ## Never
-- Commit secrets or machine-local files: `.env` files, keystores, `keystore.properties`, `local.properties`, `google-services.json`. When you change `.gitignore`, check it with `git check-ignore -v -n --no-index <paths>` for paths that must and must not be ignored.
+- Commit secrets or machine-local files: `.env` files, keystores, `keystore.properties`, `local.properties`. `google-services.json` is committed only at `android/app/` (ADR-019). When you change `.gitignore`, check it with `git check-ignore -v -n --no-index <paths>` for paths that must and must not be ignored.
 - Edit a Flyway migration that has been applied (ADR-003).
 - Change the application id `io.github.shtaigen.shoppinglist` (ADR-018).
 - Write tokens or personal data to logs (NFR-02).

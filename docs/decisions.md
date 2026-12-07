@@ -47,6 +47,7 @@ Status: Planned
 Status: Planned
 
 - Decision: the app signs in with Google through Firebase Authentication. The backend is a Spring Security OAuth2 resource server that accepts Firebase ID tokens: RS256, keys from Google's JWKS, issuer `https://securetoken.google.com/<project-id>`, audience `<project-id>`. The exact JWKS URL and claims are checked in the official Firebase documentation at step 1b. The backend issues no tokens and stores no passwords.
+- Firebase project: id `reshima-1`, number `303077156630`, created at step 0e (2026-12-07). Only the Google provider is enabled.
 - User provisioning: on the first authenticated request the user row is created from the token (`sub` = Firebase uid, email, name). Later requests update the display name if it changed.
 - Why: no passwords, password reset or SMS to build; Firebase refreshes tokens on the device; the account fits Google Play. For the interview: the previous project's ADR said "in production tokens would come from an identity provider via JWKS and only the decoder changes"; here that is done.
 - Alternatives: own email + password with own JWT (more code, more risk); phone number with SMS (cost, abuse protection); Google ID token from Credential Manager verified directly without Firebase (possible, but token refresh becomes our problem, and Firebase is needed for push later anyway).
@@ -155,3 +156,16 @@ Status: Planned (2026-11-21)
 - Why: the family gets a useful app sooner; real use shows what matters before store work begins; nothing in stage 1 has to be rewritten for stage 2.
 - Alternatives: go straight to Google Play (longer wait for a working app, store work before real feedback); a home version without sign-in or with a local-only database (much of it rewritten for publication).
 - Consequence: step 1h (account deletion) and Room cache move from Phases 1-3 to Phase 4. The Google Play developer account can still be registered early.
+
+## ADR-019: Firebase config file in the repository
+Status: Planned (2026-12-07)
+
+- Context: the Android app needs `google-services.json` to build. It holds the Firebase project id and number, the app id, the Android API key and the OAuth client ids (Android and Web). The repository is public.
+- Decision: commit the file at `android/app/google-services.json` (the folder is created at step 2a). `.gitignore` ignores the file in every other place, so a stray downloaded copy is never committed by mistake.
+- Why: the Firebase documentation (firebase.google.com/docs/projects/api-keys, checked 2026-12-07) says API keys restricted to Firebase services do not need to be secret and may be in checked-in config files: authorization comes from Security Rules, App Check and IAM, not from the key. Our data is not stored in Firebase: the only Firebase service is Authentication with the Google provider, and the backend authorizes every request by group membership (ADR-007). CI and a clean clone build without extra setup.
+- Conditions:
+  - the API key stays restricted to Firebase APIs (checked in Google Cloud Console, Credentials);
+  - no other sign-in provider (for example email and password) is enabled without revisiting this ADR;
+  - no key of a non-Firebase service (Maps, Gemini) is added to this file or to the Firebase key's API allowlist.
+- Alternatives: keep the file out of the repository and restore it in CI from a GitHub secret (no key in the public repository, but an extra CI step, and a clean clone does not build).
+- Consequences: GitHub secret scanning may report the key; the alert is closed with a link to this ADR after the key's restrictions are checked. When the release key's SHA-1 (step 3b) and, for Google Play, the Play App Signing SHA-1 (step 4e) are added in Firebase, the file is downloaded again and committed.

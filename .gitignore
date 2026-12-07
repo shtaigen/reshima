@@ -10,8 +10,9 @@
 *.keystore
 keystore.properties
 local.properties
-# Firebase config: ignored by default, as in the official Android template; decided at step 0e.
+# Firebase config: committed only at android/app (ADR-019); ignored anywhere else.
 google-services.json
+!android/app/google-services.json
 .claude/settings.local.json
 
 # --- Backend (Maven) ---

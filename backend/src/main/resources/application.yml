@@ -1,0 +1,12 @@
+spring:
+  application:
+    name: reshima-backend
+  datasource:
+    # Local defaults match docker-compose.yml and .env.example. No password default (ADR-003): set DB_PASSWORD.
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/reshima}
+    username: ${DB_USERNAME:reshima}
+    password: ${DB_PASSWORD}
+  jpa:
+    hibernate:
+      ddl-auto: validate   # Flyway owns the schema (ADR-003)
+    open-in-view: false    # ADR-003

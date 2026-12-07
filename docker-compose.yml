@@ -1,0 +1,23 @@
+# Local PostgreSQL for the backend (ADR-001, ADR-002). Copy .env.example to .env first.
+# postgres:18+ keeps data in /var/lib/postgresql/18/docker; the volume is mounted at /var/lib/postgresql
+# (official image docs: https://hub.docker.com/_/postgres).
+services:
+  postgres:
+    image: postgres:18.7
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-reshima}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-reshima}
+    ports:
+      # Host port 5433 by default: 5432 is often taken by another local PostgreSQL. Override with POSTGRES_PORT.
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - reshima-pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  reshima-pgdata:

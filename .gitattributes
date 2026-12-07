@@ -1,0 +1,10 @@
+# Normalize text files in the repository; the developer uses core.autocrlf on Windows, CI runs on Linux.
+* text=auto
+
+# Shell scripts must keep LF, or they fail on Linux.
+mvnw text eol=lf
+*.sh text eol=lf
+
+# Windows scripts keep CRLF.
+*.cmd text eol=crlf
+*.bat text eol=crlf

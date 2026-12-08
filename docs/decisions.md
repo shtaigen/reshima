@@ -45,7 +45,7 @@ Status: Accepted (step 1a, commit 6919649)
 - Why: the same reasons as in the previous project: a reviewable schema, fail-fast on drift, no hidden queries.
 
 ## ADR-004: Backend structure
-Status: Planned
+Status: Accepted for the list view and item add (step 1e-1, commit 26fc5f8); quantity, bought, edit and delete go through the aggregate in steps 1e-2 and 1e-3
 
 - Package by feature: `user/`, `group/` (groups, memberships, invites), `list/` (week lists and items), `common/`.
 - `WeekList` is the aggregate root for items: every item change goes through it, so BR-06, BR-07 and BR-12 live in one place and are plain unit tests.
@@ -53,7 +53,7 @@ Status: Planned
 - Step 1e-1 (2026-12-08): `WeekList` holds its items as a lazy one-to-many; a change loads the list with the lock of ADR-007 (lists and items) first, so the items are read after the lock. `WeekList.addItem(...)` checks BR-12 and BR-06 and raises `revision` (ADR-008). Packages: `list/` gets `Item`, `ItemStatus`, `Unit`, `Category`; the membership checks of `list/` are in its own queries (no dependency on `group/`'s package-private classes).
 
 ## ADR-005: Errors
-Status: Accepted (step 1b, commit e51f873; 409 codes step 1c, commit e17945a; wrong JSON types and invites step 1d, commit 5a16cb2)
+Status: Accepted (step 1b, commit e51f873; 409 codes step 1c, commit e17945a; wrong JSON types and invites step 1d, commit 5a16cb2; items and strings for numbers step 1e-1, commit 26fc5f8)
 
 - One `@RestControllerAdvice` returns RFC 9457 Problem Details for every error; 400 with `errors[{field, message}]` without rejected values; a catch-all 500 with a fixed text; `accept-float-as-int: false`.
 - 401 (no, malformed, expired or otherwise invalid token) and 403 from Spring Security are Problem Details too: our own `AuthenticationEntryPoint` and `AccessDeniedHandler`. The 401 body has a fixed `detail` that does not say which check failed; the header `WWW-Authenticate: Bearer` stays. The reason is logged, never the token.
@@ -65,8 +65,8 @@ Status: Accepted (step 1b, commit e51f873; 409 codes step 1c, commit e17945a; wr
 - 503: the JWK Set cannot be fetched (network error, timeout, non-2xx). Spring rethrows this from the bearer token filter as `AuthenticationServiceException`, so it never reaches the entry point or the advice; our failure handler on that filter writes the 503 Problem Details. A token with an unknown `kid` while the refetch is rate-limited (ADR-006) is 401, not 503.
 - Logs: 401 reason at DEBUG (INFO would let anyone fill the logs); 403 at INFO; 503 at WARN; 500 at ERROR with the stack trace; other handled 4xx not logged. Never the token or input values.
 - 409 (step 1c review, 2026-12-08): every 409 has a stable extension member `code`, so the client shows a text in the user's language (NFR-07) and tells reasons apart on one endpoint (for example BR-12 and BR-14). `detail` is chosen by the reason, not the status. A code is not an id. Codes so far: `LAST_ADMIN`, detail "A group must keep at least one admin." (BR-03).
-- Items (step 1e-1, 2026-12-08; Planned until the code of 1e-1): two new 409 codes. `DUPLICATE`, detail "An item with this name is already on the list." (BR-06), with the extension member `duplicate` (below). `LIST_ARCHIVED`, detail "This week's list is closed." (BR-12). Order when both could apply: `LIST_ARCHIVED` first.
-- Strings for numbers (step 1e-1, 2026-12-08; Planned): Jackson reads a JSON string into a number by default (`{"quantity":"1.5"}` → 1.5), and may read `""` as null and a boolean as 1/0. The same customizer turns off coercion from string, empty string and boolean into integer and floating-point types (`LogicalType.Integer`, `LogicalType.Float`; `BigDecimal` is `Float`), so such input is 400 without `errors`. Applies to every body (`quantity` now, `delta` in 1e-2). The exact settings and their defaults are verified in the Jackson 3 source at step 1e-1, as in 1d.
+- Items (step 1e-1, 2026-12-08, commit 26fc5f8): two new 409 codes. `DUPLICATE`, detail "An item with this name is already on the list." (BR-06), with the extension member `duplicate` (below). `LIST_ARCHIVED`, detail "This week's list is closed." (BR-12). Order when both could apply: `LIST_ARCHIVED` first.
+- Strings for numbers (step 1e-1, 2026-12-08, commit 26fc5f8): Jackson reads a JSON string into a number by default (`{"quantity":"1.5"}` → 1.5), and reads `""` or a blank string as null. The same customizer turns off coercion from string, empty string and boolean into integer and floating-point types (`LogicalType.Integer`, `LogicalType.Float`; `BigDecimal` is `Float`), so such input is 400 without `errors`. Applies to every body (`quantity` now, `delta` in 1e-2). Verified in the Jackson 3.1.8 source at step 1e-1 (prompts/1e-1-report.md): before the change `"1.5"` was read as 1.5 and `""` and a blank string as null (so the default 1); a boolean was already rejected by the JDK number deserializers, and its `Fail` is set anyway. An integer token into a floating-point type (`{"quantity":1}`) stays allowed.
 - Invites (step 1d review, 2026-12-08): no new codes or texts. A join with an unknown, expired or revoked code is the ordinary 404 "Not found." for all three, so the response does not show that a code existed (ADR-007). An invite code is never logged and never appears in `detail`.
 - Difference from the previous project: the duplicate 409 (BR-06) carries the existing item in an extension member `duplicate`. Reason: the caller is a member of the group and already sees that item, so nothing leaks, and the client needs it to show the dialog. Other 409s carry no ids.
 
@@ -93,7 +93,7 @@ Status: Accepted (step 1b, commit e51f873)
 - Alternatives: own email + password with own JWT (more code, more risk); phone number with SMS (cost, abuse protection); Google ID token from Credential Manager verified directly without Firebase (possible, but token refresh becomes our problem, and Firebase is needed for push later anyway).
 
 ## ADR-007: Authorization by group membership
-Status: Accepted for groups, members and invites (steps 1c and 1d, commits e17945a and 5a16cb2); the share link is Planned for step 3a; the author-or-ADMIN rule for items (BR-07) is implemented with items
+Status: Accepted for groups, members and invites (steps 1c and 1d, commits e17945a and 5a16cb2); the share link is Planned for step 3a; lists and items: view and add Accepted (step 1e-1, commit 26fc5f8); the author-or-ADMIN rule for items (BR-07) is implemented in step 1e-3
 
 - URLs are group-scoped: `/api/groups/{groupId}/...`. Every query that loads a group's data joins the caller's membership, so a non-member gets 404 (BR-01). ADMIN-only operations check the role and return 403 (BR-02). Author-or-ADMIN operations (BR-07) check the author and the role and return 403.
 - Why: the same IDOR protection as before (ownership in the query, not filtering after loading), adapted to groups instead of one owner.
@@ -153,7 +153,7 @@ Status: Accepted for groups, members and invites (steps 1c and 1d, commits e1794
   - Expired and revoked invites stay in the table (no cleanup in the MVP); they are deleted with the group (ADR-003).
   - Sharing: in the MVP the app shares a text with the code, written by the client in the user's language (NFR-07); the backend returns no link and no text. Planned for step 3a, when the backend has a domain (ADR-015): an https App Link `https://<domain>/j/<code>` verified with `assetlinks.json`; the details are decided at that step. A custom scheme (`reshima://`) was rejected: messengers often do not make it clickable, and it would have to change later.
 
-- Lists and items API (step 1e-1, 2026-12-08; Planned until the code of 1e-1; FR-12, FR-13, BR-04..BR-06, BR-12, BR-13). Lists and items are `week_lists.id` and `items.id`.
+- Lists and items API (step 1e-1, 2026-12-08, commit 26fc5f8; FR-12, FR-13, BR-04..BR-06, BR-12, BR-13). Lists and items are `week_lists.id` and `items.id`.
 
   | Request | Body | Response | Who |
   |---|---|---|---|
@@ -173,7 +173,7 @@ Status: Accepted for groups, members and invites (steps 1c and 1d, commits e1794
   - Add, in one transaction:
     1. Lock the list through the caller's membership: native `select l.* from week_lists l join memberships m on m.group_id = l.group_id and m.user_id = :caller where l.id = :listId and l.group_id = :groupId for update of l`, mapped to `WeekList`. No row → 404.
     2. `WeekList.addItem(...)`: status not ACTIVE → 409 `LIST_ARCHIVED`; the items (loaded lazily, so after the lock) have a duplicate and no `onDuplicate` → 409 `DUPLICATE`; otherwise a new NEEDED item (`created_at` = `updated_at` = now, `version` 0, `added_by` = caller, `added_by_name` = caller's display name) and `revision + 1` (ADR-008).
-  - Why the lock on the list row: two adds of the same name at the same moment would both find no duplicate; under the lock the second one reads the items in a new statement after the first committed → 409 `DUPLICATE`. The weekly close (step 1g) updates the same row, so an add that waited for it sees the new status: under Read Committed `for update` returns the latest version of the locked row (EvalPlanQual), so no re-read is needed, unlike step 2 of membership changes, where the role came from an unlocked row (verified in the PostgreSQL source at step 1e-1). A group deleted while the add waits (the only member left, BR-03) deletes the list row → no row → 404. Removing the caller from the group does not take this lock: an add that passed step 1 before the removal committed is ordered before it; the removal reads no items.
+  - Why the lock on the list row: two adds of the same name at the same moment would both find no duplicate; under the lock the second one reads the items in a new statement after the first committed → 409 `DUPLICATE`. The weekly close (step 1g) updates the same row, so an add that waited for it sees the new status: under Read Committed `for update` returns the latest version of the locked row (EvalPlanQual), so no re-read is needed, unlike step 2 of membership changes, where the role came from an unlocked row (verified in the PostgreSQL source at step 1e-1). A group deleted while the add waits (the only member left, BR-03) deletes the list row → no row → 404. Removing the caller from the group does not take this lock: an add that passed step 1 before the removal committed is ordered before it; the removal reads no items. Step 1e-1 mutation check: without the literal lock the add still waits, but only at the foreign key check of its insert (`FOR KEY SHARE` against the holder), after it has read the items; two equal adds then both insert, and an add during the close writes its stale `ACTIVE` status back (a 500 on the one-ACTIVE-list index).
   - A list is writable while it is ACTIVE, also after `closes_at` until the weekly close job archives it (at most a minute, ADR-011); the status is the truth, not `closes_at`.
   - View: the ACTIVE list joined with the caller's membership (`... where l.group_id = :groupId and l.status = 'ACTIVE'`; no row → 404), then its items in a second statement, read after the list so `revision` is never newer than the items (ETag in step 1f). Order (NFR-05) by a Java comparator: category in the order of requirements section 5, then NEEDED before BOUGHT (explicit: alphabetical order would put BOUGHT first), then `created_at`, then `id`.
 
@@ -183,11 +183,11 @@ Status: Planned
 - Editing an item's name, unit, category or note (FR-14) uses optimistic locking: the client sends `version`; a stale version returns 409.
 - Quantity changes are always deltas (the "+" and "−" buttons, and raising a duplicate): an atomic update `quantity = quantity + :delta` without a version, rejected with 400 if the result would be 0 or less or above the limit (BR-05, BR-09). Increases commute, so two people adding milk at the same moment both count.
 - Marking bought / undo is an idempotent `PUT` of the target status without a version: the request states the result, not a toggle, so a repeated request does not flip it back.
-- Every item change raises `week_lists.revision` in the same transaction (ADR-010).
+- Every item change raises `week_lists.revision` in the same transaction (ADR-010). Done for the add since step 1e-1 (commit 26fc5f8), under the list lock of ADR-007.
 - Why: a version check only where a stale view leads to a wrong decision.
 
 ## ADR-009: Duplicate detection
-Status: Planned
+Status: Accepted (step 1e-1, commit 26fc5f8); L-03 stays Later
 
 - Normalized name (BR-13) stored in `items.name_normalized`, computed by one Java function; exact match among NEEDED items of the active list.
 - The function (step 1e-1, 2026-12-08), in this order: (1) NFKC (`java.text.Normalizer`); it maps U+00A0 to a space and decomposes Hebrew presentation forms such as U+FB2A into a letter and a mark; (2) remove every character in U+0591..U+05C7 whose type is `Character.NON_SPACING_MARK` (niqqud, shin and sin dots, cantillation; maqaf U+05BE, paseq, sof pasuq and nun hafukha are not marks and stay); (3) `strip()` and replace every run of `Character.isWhitespace` characters with one U+0020; (4) `toLowerCase(Locale.ROOT)`. A name of marks only normalizes to an empty string; that is allowed (the name itself passed BR-04).

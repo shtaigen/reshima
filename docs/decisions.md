@@ -63,6 +63,7 @@ Status: Accepted (step 1b, commit e51f873)
 - 503: the JWK Set cannot be fetched (network error, timeout, non-2xx). Spring rethrows this from the bearer token filter as `AuthenticationServiceException`, so it never reaches the entry point or the advice; our failure handler on that filter writes the 503 Problem Details. A token with an unknown `kid` while the refetch is rate-limited (ADR-006) is 401, not 503.
 - Logs: 401 reason at DEBUG (INFO would let anyone fill the logs); 403 at INFO; 503 at WARN; 500 at ERROR with the stack trace; other handled 4xx not logged. Never the token or input values.
 - 409 (step 1c review, 2026-12-08): every 409 has a stable extension member `code`, so the client shows a text in the user's language (NFR-07) and tells reasons apart on one endpoint (for example BR-12 and BR-14). `detail` is chosen by the reason, not the status. A code is not an id. Codes so far: `LAST_ADMIN`, detail "A group must keep at least one admin." (BR-03).
+- Invites (step 1d review, 2026-12-08): no new codes or texts. A join with an unknown, expired or revoked code is the ordinary 404 "Not found." for all three, so the response does not show that a code existed (ADR-007). An invite code is never logged and never appears in `detail`.
 - Difference from the previous project: the duplicate 409 (BR-06) carries the existing item in an extension member `duplicate`. Reason: the caller is a member of the group and already sees that item, so nothing leaks, and the client needs it to show the dialog. Other 409s carry no ids.
 
 ## ADR-006: Authentication with Firebase Auth (Google Sign-In)
@@ -88,7 +89,7 @@ Status: Accepted (step 1b, commit e51f873)
 - Alternatives: own email + password with own JWT (more code, more risk); phone number with SMS (cost, abuse protection); Google ID token from Credential Manager verified directly without Firebase (possible, but token refresh becomes our problem, and Firebase is needed for push later anyway).
 
 ## ADR-007: Authorization by group membership
-Status: Accepted for groups and members (step 1c, commit e17945a); the author-or-ADMIN rule for items (BR-07) is implemented with items
+Status: Accepted for groups and members (step 1c, commit e17945a); invites Planned (step 1d); the author-or-ADMIN rule for items (BR-07) is implemented with items
 
 - URLs are group-scoped: `/api/groups/{groupId}/...`. Every query that loads a group's data joins the caller's membership, so a non-member gets 404 (BR-01). ADMIN-only operations check the role and return 403 (BR-02). Author-or-ADMIN operations (BR-07) check the author and the role and return 403.
 - Why: the same IDOR protection as before (ownership in the query, not filtering after loading), adapted to groups instead of one owner.
@@ -116,8 +117,37 @@ Status: Accepted for groups and members (step 1c, commit e17945a); the author-or
     6. No ADMIN would remain → 409 `LAST_ADMIN` (BR-03), except when the caller leaves as the only member: then the group is deleted (its lists and invites cascade, ADR-003).
     7. Apply the change.
   - Only self-demotion or self-leaving can hit the last-ADMIN rule: an ADMIN changing another ADMIN means there are at least two.
-  - Why the lock: two ADMINs demoting themselves at the same moment would both count two ADMINs and leave none; the database cannot hold "at least one ADMIN" as a constraint. Later operations that change memberships of a group (FR-07 join) take the same lock or rely on the foreign key's lock on the group row.
+  - Why the lock: two ADMINs demoting themselves at the same moment would both count two ADMINs and leave none; the database cannot hold "at least one ADMIN" as a constraint. FR-07 join takes the same lock (invites below).
   - Membership in the SQL itself: steps 1 and 2 for all changes; `GET /api/groups` selects from the caller's memberships; `GET /api/groups/{groupId}` joins the caller's membership; `GET .../members` has an `exists` on the caller's membership, and an empty result is 404 (a group always has a member).
+- Invites API (step 1d review, 2026-12-08; FR-06, FR-07, BR-15). Invites are `invites.id`; codes are the 10-character strings below.
+
+  | Request | Body | Response | Who |
+  |---|---|---|---|
+  | `POST /api/groups/{groupId}/invites` | none (a body is ignored) | 201, `Location: /api/groups/{groupId}/invites/{id}`, `{id, code, createdAt, expiresAt}` | ADMIN |
+  | `GET /api/groups/{groupId}/invites` | | 200, `[{id, code, createdAt, expiresAt}]`: only usable invites (`revoked_at` null and `expires_at` > now), ordered by `created_at desc, id desc` | ADMIN |
+  | `DELETE /api/groups/{groupId}/invites/{inviteId}` | | 204 | ADMIN |
+  | `POST /api/invites/join` | `{code}` | 200, `{id, name, role}` of the group, as `GET /api/groups/{id}` returns it | any user |
+
+  - A MEMBER sees no codes: whoever sees a code can invite, and inviting is ADMIN-only (FR-06). `created_by` is the caller and is not returned. There is no `GET` of one invite; `GET` on the `Location` is 405.
+  - The code is in the join body, not in the URL, so it does not reach access logs. The code is never logged and never appears in `detail` (like a token).
+  - Code (BR-15, ADR-003): 10 characters from the Crockford Base32 alphabet `0123456789ABCDEFGHJKMNPQRSTVWXYZ` (no I, L, O, U), from `SecureRandom` (50 bits). Generated by its own component, so tests can supply codes. Stored and returned in upper case without separators; the client may show it grouped (`ABCDE-FGHJK`).
+  - Collision: native `insert ... on conflict (code) do nothing returning id`; no row returned → a new code; at most 3 attempts, then 500 (the catch-all). Why: a unique violation aborts the PostgreSQL transaction, so catching it and retrying in the same transaction does not work. Codes are unique across all invites ever stored, expired and revoked ones included.
+  - Lifetime: `expires_at = created_at + 7 days` (`Duration.ofDays(7)`: 168 hours, not calendar days in the group's time zone); the constant is in the service. An invite is usable while `now < expires_at`; at `expires_at` it is expired. Time comes from the `Clock` bean, truncated to microseconds (ADR-003).
+  - Join input, decoded as Crockford Base32 reads input: remove spaces and hyphens, upper-case (`Locale.ROOT`), `I` and `L` → `1`, `O` → `0`. If the result is not exactly 10 characters of the alphabet → 404 without a database query (this also keeps a NUL away from PostgreSQL, which would reject it with an error, a 500). A missing or null `code` → 400 without `errors`, like the role in `PUT .../role`.
+  - Unknown, expired and revoked codes get one answer: the ordinary 404 (ADR-005). The response does not say whether the code ever existed. The client shows one text ("the code is wrong or expired, ask for a new one"). Guessing 50 random bits is not practical, so the MVP has no rate limit on join.
+  - Joining a group one already belongs to (FR-07): 200 with the caller's current role (an ADMIN stays ADMIN), nothing written, `joined_at` unchanged. The code is checked first, so an expired code is 404 for a member too.
+  - Join, in one transaction:
+    1. Lock the group through the invite: native `select i.group_id from invites i join groups g on g.id = i.group_id where i.code = :code for update of g`. No row → 404. The group comes only from the invite; the request has no group id.
+    2. Read the invite again in a new statement: `code = :code and revoked_at is null and expires_at > :now`. No row → 404. Why: like step 2 of membership changes, the locking statement returns the invite row as of its own start; a revoke committed while it waited must count.
+    3. The caller is a member → 200 with that role, no write.
+    4. Insert the membership: role MEMBER, `joined_at` = now → 200.
+  - Why join takes the group lock and does not rely on the foreign key: if the only member leaves (the group is deleted, BR-03) while a join waits, the join's foreign key check would fail (a 500), and a double tap would hit the unique `(group_id, user_id)` (a 500). Under the lock, a join that waited for the delete finds no group row (Read Committed skips a locked row deleted by the transaction it waited for) → 404; the second of two equal joins sees the first membership in step 3 → 200. In the opposite order a committed join makes the leaver not the only member, so the last ADMIN leaving gets 409 `LAST_ADMIN`.
+  - Create and revoke: steps 1 and 2 of membership changes (the group lock through the caller's membership, the role read again), then not ADMIN → 403. Create then inserts as above. Revoke then loads the invite with `id = :inviteId and group_id = :groupId` (another group's invite → 404); already revoked → 204 without a write (the first `revoked_at` stays); otherwise `revoked_at` = now, also for an expired invite. Why the lock: once `DELETE` returned 204, no join with that code can succeed (the join waits for the lock and re-reads the invite in step 2); and an invite is never inserted into a group that the caller's other device has just deleted by leaving (a foreign key failure, a 500).
+  - List: the caller's role read by a query in the group (no row → 404, MEMBER → 403), then the group's usable invites. A read, no lock.
+  - Order of errors on create, list and revoke, as in step 1c: 400 (non-numeric id) → 404 (not a member) → 403 (MEMBER) → 404 (no such invite in this group, revoke only).
+  - Membership in the SQL itself: create and revoke in steps 1 and 2; list in the role query; join needs no membership, the group comes from the invite in the locking query.
+  - Expired and revoked invites stay in the table (no cleanup in the MVP); they are deleted with the group (ADR-003).
+  - Sharing: in the MVP the app shares a text with the code, written by the client in the user's language (NFR-07); the backend returns no link and no text. Planned for step 3a, when the backend has a domain (ADR-015): an https App Link `https://<domain>/j/<code>` verified with `assetlinks.json`; the details are decided at that step. A custom scheme (`reshima://`) was rejected: messengers often do not make it clickable, and it would have to change later.
 
 ## ADR-008: Concurrency on items
 Status: Planned

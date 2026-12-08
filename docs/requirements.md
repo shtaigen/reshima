@@ -92,7 +92,7 @@ duplicate (BR-06).
 |---|---|---|
 | FR-04 [MVP] | **Create a group** with a name. The creator becomes its ADMIN; the first ACTIVE list is created (LS-01). | UB |
 | FR-05 [MVP] | **List my groups** with my role in each. | UB, PD |
-| FR-06 [MVP] | **Create an invite** (ADMIN): a random code valid for 7 days, usable many times, shareable as text or a link. **Revoke an invite** (ADMIN). | UB, PD (agreed in review) |
+| FR-06 [MVP] | **Create an invite** (ADMIN): a random code valid for 7 days, usable many times, shareable as text; a link once the backend has a domain (step 3a, ADR-007). **Revoke an invite** (ADMIN). | UB, PD (agreed in review; link: step 1d review) |
 | FR-07 [MVP] | **Join a group** with an invite code. The user becomes a MEMBER. Joining a group one already belongs to changes nothing. | UB, PD |
 | FR-08 [MVP] | **List members** of a group with their roles. | UB |
 | FR-09 [MVP] | **Change a member's role** (ADMIN). BR-03 applies. | UB, PD |

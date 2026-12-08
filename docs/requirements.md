@@ -103,7 +103,7 @@ duplicate (BR-06).
 | ID | Requirement | Source |
 |---|---|---|
 | FR-12 [MVP] | **View the active list**: items grouped by category, NEEDED before BOUGHT, each showing quantity, unit, note, who added it and, for BOUGHT, who bought it. | UB |
-| FR-13 [MVP] | **Add an item**: name, quantity, unit, category, optional note. If a duplicate exists (BR-06), the app shows the existing item and offers to raise its quantity or add a separate item. | UB |
+| FR-13 [MVP] | **Add an item**: name, quantity, unit, category (default `OTHER`), optional note. If a duplicate exists (BR-06), the app shows the existing item and offers to raise its quantity or add a separate item. | UB |
 | FR-14 [MVP] | **Edit an item**: name, quantity, unit, category, note. Who may edit what: BR-07. A concurrent edit is detected (BR-14). | UB, PD |
 | FR-15 [MVP] | **Mark an item bought**, or undo (IT-02, IT-03). | UB, PD |
 | FR-16 [MVP] | **Delete an item**. Who may delete: BR-07. | PD |
@@ -135,7 +135,7 @@ duplicate (BR-06).
 | BR-01 | Group access is checked in the database query by membership. A group, list or item of a group the caller does not belong to returns 404, the same as a missing one (no IDOR, no existence leak). | PD (ADR-007) |
 | BR-02 | Operations marked ADMIN return 403 for a MEMBER. | UB, PD |
 | BR-03 | A group always has at least one ADMIN. Demoting, removing or the leaving of the last ADMIN is rejected with 409, unless the leaver is the only member: then the group is deleted with its lists and invites. Account deletion follows FR-03 instead. | PD (step 1c review) |
-| BR-04 | Item name: required, not blank, at most 100 characters after stripping (Java `strip()`), stored as typed apart from stripping. Note: optional, at most 200 characters. No NUL characters. | PD |
+| BR-04 | Item name: required, not blank, at most 100 characters after stripping (Java `strip()`), stored as typed apart from stripping. Note: optional, stripped like the name, empty after stripping means no note, at most 200 characters. No NUL characters. | PD (note stripping: step 1e-1 review) |
 | BR-05 | Quantity: greater than 0, at most 9999, at most 2 decimal places. Units: `PCS`, `PACK`, `KG`, `G`, `L`, `ML`. Default: 1 `PCS`. | PD (agreed in review) |
 | BR-06 | **Duplicate**: an item in the active list with status NEEDED whose normalized name (BR-13) equals the new one. Adding a duplicate without an explicit choice returns 409 with the existing item, so the client can offer: raise its quantity (only when the unit is the same) or add a separate item. A BOUGHT item is not a duplicate. | UB, PD (ADR-009) |
 | BR-07 | Any member can mark any item bought or not bought and change any item's quantity. Name, unit, category and note can be changed, and the item deleted, only by its author or an ADMIN (403 otherwise). | PD (agreed in review) |

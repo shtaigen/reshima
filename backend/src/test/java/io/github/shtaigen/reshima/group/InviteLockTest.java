@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+import io.github.shtaigen.reshima.support.LockHolder;
 import java.sql.Timestamp;
 import java.util.concurrent.Future;
 import org.junit.jupiter.api.Test;
@@ -12,11 +13,11 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.RequestBuilder;
 
 /**
- * The group lock of invites (ADR-007), with a holder transaction ({@link GroupLockTestSupport}): join locks
+ * The group lock of invites (ADR-007), with a holder transaction ({@link LockHolder}): join locks
  * the group through the invite and reads the invite again (steps 1 and 2); create and revoke use the lock
  * of membership changes.
  */
-class InviteLockTest extends GroupLockTestSupport {
+class InviteLockTest extends GroupApiTest {
 
     /** An ADMIN who is the only member, one invite, and a user who wants to join. */
     record Fixture(long group, TestUser admin, CreatedInvite invite, TestUser joiner) {
@@ -39,7 +40,7 @@ class InviteLockTest extends GroupLockTestSupport {
     @Test
     void adr007_joinWaitsForTheGroupLock_thenCompletes() throws Exception {
         Fixture f = fixture();
-        try (Holder holder = new Holder()) {
+        try (LockHolder holder = holder()) {
             holder.execute(LOCK_GROUP, f.group());
 
             Future<MvcResult> request = submit(joinOf(f));
@@ -118,7 +119,7 @@ class InviteLockTest extends GroupLockTestSupport {
 
     /** The holder locks the group, runs {@code sql}, the join waits; then the holder commits or rolls back. */
     private MvcResult joinAgainstHolder(Fixture f, String sql, boolean commit, Object... args) throws Exception {
-        try (Holder holder = new Holder()) {
+        try (LockHolder holder = holder()) {
             holder.execute(LOCK_GROUP, f.group());
             holder.execute(sql, args);
 
@@ -165,7 +166,7 @@ class InviteLockTest extends GroupLockTestSupport {
     }
 
     private MvcResult leaveAgainstJoiningHolder(Fixture f, boolean commit) throws Exception {
-        try (Holder holder = new Holder()) {
+        try (LockHolder holder = holder()) {
             holder.execute("insert into memberships (group_id, user_id, role, joined_at) values (?, ?, 'MEMBER', ?)",
                     f.group(), f.joiner().id(), Timestamp.from(DEFAULT_NOW));
 
@@ -188,7 +189,7 @@ class InviteLockTest extends GroupLockTestSupport {
     @Test
     void adr007_createWaitsForTheGroupLock_thenCompletes() throws Exception {
         Fixture f = fixture();
-        try (Holder holder = new Holder()) {
+        try (LockHolder holder = holder()) {
             holder.execute(LOCK_GROUP, f.group());
 
             Future<MvcResult> request = submit(bearer(post("/api/groups/" + f.group() + "/invites"), f.admin().token()));
@@ -205,7 +206,7 @@ class InviteLockTest extends GroupLockTestSupport {
     @Test
     void adr007_revokeWaitsForTheGroupLock_thenCompletes() throws Exception {
         Fixture f = fixture();
-        try (Holder holder = new Holder()) {
+        try (LockHolder holder = holder()) {
             holder.execute(LOCK_GROUP, f.group());
 
             Future<MvcResult> request = submit(bearer(delete("/api/groups/" + f.group() + "/invites/" + f.invite().id()),
@@ -225,7 +226,7 @@ class InviteLockTest extends GroupLockTestSupport {
     void br01_nonMemberCreate_doesNotWaitForTheGroupLock_404() throws Exception {
         Fixture f = fixture();
         TestUser outsider = newUser("Outsider");
-        try (Holder holder = new Holder()) {
+        try (LockHolder holder = holder()) {
             holder.execute(LOCK_GROUP, f.group());
 
             MvcResult result = result(submit(bearer(post("/api/groups/" + f.group() + "/invites"), outsider.token())));

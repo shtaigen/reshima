@@ -55,7 +55,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
                 log.info("403: group role does not allow the operation");
                 yield Problems.forStatus(HttpStatus.FORBIDDEN);
             }
-            case ConflictException conflict -> Problems.conflict(conflict.code());
+            case ConflictException conflict -> Problems.conflict(conflict.code(), conflict.members());
             case BadRequestException ignored -> Problems.forStatus(HttpStatus.BAD_REQUEST);
             case InvalidFieldException invalid -> withErrors(HttpStatus.BAD_REQUEST,
                     List.of(new FieldMessage(invalid.field(), invalid.fixedMessage())));

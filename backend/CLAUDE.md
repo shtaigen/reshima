@@ -11,7 +11,7 @@ Java 21, Spring Boot 4.2, PostgreSQL 18, Flyway (ADR-002). Root `CLAUDE.md` rule
 - Tokens: only through `FirebaseJwtDecoders` (our own `JwtDecoder` and Nimbus JWK source). Never add Spring's `issuer-uri`/`jwk-set-uri` properties or a second decoder.
 - Token validators never throw: read claims raw, never with `getClaimAs*`. A validator that throws escapes the decoder and ends as a 500.
 - An endpoint that needs the caller takes a `CurrentUser` parameter (marked `@Parameter(hidden = true)` for springdoc). Do not provision users in a filter.
-- JSON types are strict (ADR-005): a number or boolean where a body has a string or an enum is 400, and enums accept only their constant names (no index, not even `"0"`). Set once in `common/json/StrictJsonTypesConfig`; never turn coercion back on for one field.
+- JSON types are strict (ADR-005): a number or boolean where a body has a string or an enum is 400, and enums accept only their constant names (no index, not even `"0"`). A string, empty string or boolean where a body has a number is 400 too ("Strings for numbers"). Set once in `common/json/StrictJsonTypesConfig`; never turn coercion back on for one field.
 - Error bodies come from `Problems`/`ProblemTexts` only. A new status needs its `detail` text decided in an ADR first. `detail`, `errors` and logs never contain an exception message, an input value or a token.
 - Tests never use the network: API tests extend `support.ApiTest` (fake JWK Set retriever); tokens come from `support.TestJwt`.
 
@@ -27,6 +27,12 @@ Java 21, Spring Boot 4.2, PostgreSQL 18, Flyway (ADR-002). Root `CLAUDE.md` rule
 - Create and revoke use `GroupLock` (steps 1 and 2 of membership changes). Join locks the group through the invite (literal `for update of g`) and then reads the invite again in a new statement (step 2), because the locking statement returns the invite as of its own start.
 - An invite code is a secret like a token: never logged, never in `detail`, never in an exception message.
 - Codes come only from `InviteCodeGenerator` (`SecureRandom`); API tests replace it with `ApiTest.CODES` to force codes.
+
+## Lists and items (ADR-004, ADR-007, ADR-009)
+- `WeekList` is the aggregate root: item rules (BR-06, BR-12) live in its methods and are plain unit tests. A change first loads the list with the list lock; the items load lazily after it.
+- The list lock is a native literal `for update of l` joined with the caller's membership (`WeekListRepository.lockForCaller`). No re-read: the locked row comes back as its latest version (ADR-007).
+- Name normalization only in `ItemName.normalize` (BR-13). Field validation in `ItemInput`, before any query; defaults in `ListService`.
+- `list/` checks membership in its own native SQL and imports nothing from `group/`. A 409 payload (`duplicate`) is a DTO passed in `ConflictException` members, never an entity.
 
 ## Database (ADR-003)
 - Flyway owns the schema: `src/main/resources/db/migration`. Never edit an applied migration; add `V<n>__<description>.sql`.

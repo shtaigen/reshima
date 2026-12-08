@@ -2,6 +2,8 @@ package io.github.shtaigen.reshima.group;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.shtaigen.reshima.support.DataApiTest;
+import io.github.shtaigen.reshima.support.LockHolder;
 import java.sql.Timestamp;
 import java.util.concurrent.Future;
 import org.junit.jupiter.api.Test;
@@ -10,9 +12,9 @@ import org.springframework.test.web.servlet.MvcResult;
 
 /**
  * The group lock of membership changes (ADR-007 steps 1 and 2), tested deterministically with a holder
- * transaction ({@link GroupLockTestSupport}).
+ * transaction ({@link LockHolder}, {@link DataApiTest#awaitBlockedBy}).
  */
-class MembershipLockTest extends GroupLockTestSupport {
+class MembershipLockTest extends GroupApiTest {
 
     /** ADMIN and MEMBER; the request in the tests is the ADMIN promoting the MEMBER. */
     record Pair(long group, TestUser admin, TestUser member) {
@@ -29,7 +31,7 @@ class MembershipLockTest extends GroupLockTestSupport {
     @Test
     void adr007_forUpdateHeldOnTheGroup_changeWaits_thenCompletes() throws Exception {
         Pair p = pair();
-        try (Holder holder = new Holder()) {
+        try (LockHolder holder = holder()) {
             holder.execute("select id from groups where id = ? for update", p.group());
 
             Future<MvcResult> request = submit(putRoleRequest(p.admin(), p.group(), p.member().id(), roleJson(Role.ADMIN)));
@@ -48,7 +50,7 @@ class MembershipLockTest extends GroupLockTestSupport {
     void adr007_foreignKeyShareHeldByAnInsert_changeWaits_soTheLockIsForUpdateNotForNoKeyUpdate() throws Exception {
         Pair p = pair();
         TestUser joining = newUser("Joining");
-        try (Holder holder = new Holder()) {
+        try (LockHolder holder = holder()) {
             holder.execute("insert into memberships (group_id, user_id, role, joined_at) values (?, ?, 'MEMBER', ?)",
                     p.group(), joining.id(), Timestamp.from(DEFAULT_NOW));
 
@@ -124,7 +126,7 @@ class MembershipLockTest extends GroupLockTestSupport {
     void br01_nonMember_doesNotWaitForTheGroupLock_404() throws Exception {
         Pair p = pair();
         TestUser outsider = newUser("Outsider");
-        try (Holder holder = new Holder()) {
+        try (LockHolder holder = holder()) {
             holder.execute("select id from groups where id = ? for update", p.group());
 
             MvcResult result = result(submit(putRoleRequest(outsider, p.group(), p.member().id(), roleJson(Role.ADMIN))));
@@ -138,7 +140,7 @@ class MembershipLockTest extends GroupLockTestSupport {
 
     /** A (holder) locks the group and runs {@code sql} on B's membership; B promotes C and waits; A ends. */
     private MvcResult raceAgainstHolder(Trio t, String sql, boolean commit) throws Exception {
-        try (Holder holder = new Holder()) {
+        try (LockHolder holder = holder()) {
             holder.execute("select id from groups where id = ? for update", t.group());
             holder.execute(sql, t.group(), t.b().id());
 

@@ -1,5 +1,6 @@
 package io.github.shtaigen.reshima.common.error;
 
+import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
@@ -23,9 +24,15 @@ public final class Problems {
 
     /** 409: {@code detail} chosen by the reason and the extension member {@code code} (ADR-005). */
     public static ProblemDetail conflict(ConflictCode code) {
+        return conflict(code, Map.of());
+    }
+
+    /** 409 with further extension members after {@code code}, for example {@code duplicate} (ADR-005). */
+    public static ProblemDetail conflict(ConflictCode code, Map<String, Object> members) {
         ProblemDetail problem = forStatus(HttpStatus.CONFLICT);
         problem.setDetail(ProblemTexts.forConflict(code));
         problem.setProperty("code", code.name());
+        members.forEach(problem::setProperty);
         return problem;
     }
 }

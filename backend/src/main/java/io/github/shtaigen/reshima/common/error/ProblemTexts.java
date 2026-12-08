@@ -23,6 +23,10 @@ public final class ProblemTexts {
 
     /** 409 {@code LAST_ADMIN} (BR-03, ADR-005). A 409 text is chosen by its reason, never by the status. */
     public static final String LAST_ADMIN = "A group must keep at least one admin.";
+    /** 409 {@code DUPLICATE} (BR-06, ADR-005). */
+    public static final String DUPLICATE = "An item with this name is already on the list.";
+    /** 409 {@code LIST_ARCHIVED} (BR-12, ADR-005). */
+    public static final String LIST_ARCHIVED = "This week's list is closed.";
 
     private static final Map<Integer, String> BY_STATUS = Map.of(
             HttpStatus.BAD_REQUEST.value(), BAD_REQUEST,
@@ -45,6 +49,8 @@ public final class ProblemTexts {
     static String forConflict(ConflictCode code) {
         return switch (code) {
             case LAST_ADMIN -> LAST_ADMIN;
+            case DUPLICATE -> DUPLICATE;
+            case LIST_ARCHIVED -> LIST_ARCHIVED;
         };
     }
 }

@@ -31,13 +31,15 @@ public class GroupService {
     private final GroupRepository groups;
     private final MembershipRepository memberships;
     private final WeekListRepository weekLists;
+    private final GroupLock groupLock;
     private final Clock clock;
 
     GroupService(GroupRepository groups, MembershipRepository memberships, WeekListRepository weekLists,
-                 Clock clock) {
+                 GroupLock groupLock, Clock clock) {
         this.groups = groups;
         this.memberships = memberships;
         this.weekLists = weekLists;
+        this.groupLock = groupLock;
         this.clock = clock;
     }
 
@@ -85,7 +87,7 @@ public class GroupService {
     /** FR-09: {@code PUT .../members/{userId}/role}, the seven steps of ADR-007. */
     @Transactional
     public MemberResponse changeRole(long caller, long groupId, long targetUserId, Role newRole) {
-        Role callerRole = lockGroupAndReadCallerRole(groupId, caller);                // steps 1, 2
+        Role callerRole = groupLock.lockAndReadCallerRole(groupId, caller);           // steps 1, 2
         if (callerRole != Role.ADMIN) {                                               // step 3
             throw new ForbiddenException();
         }
@@ -103,7 +105,7 @@ public class GroupService {
     /** FR-10: {@code DELETE .../members/{userId}}, remove a member or leave; the seven steps of ADR-007. */
     @Transactional
     public void removeMember(long caller, long groupId, long targetUserId) {
-        Role callerRole = lockGroupAndReadCallerRole(groupId, caller);                // steps 1, 2
+        Role callerRole = groupLock.lockAndReadCallerRole(groupId, caller);           // steps 1, 2
         boolean leaving = targetUserId == caller;
         if (!leaving && callerRole != Role.ADMIN) {                                   // step 3
             throw new ForbiddenException();
@@ -118,19 +120,6 @@ public class GroupService {
             throw new ConflictException(ConflictCode.LAST_ADMIN);
         }
         memberships.delete(target);                                                   // step 7
-    }
-
-    /**
-     * Step 1 locks the group row through the caller's membership (no row → 404). Step 2 reads the caller's
-     * role again in a new statement (no row → 404): the role step 1 returned is as of its own start and can
-     * be stale after waiting for the lock (ADR-007).
-     */
-    private Role lockGroupAndReadCallerRole(long groupId, long caller) {
-        if (memberships.lockGroupThroughMembership(groupId, caller).isEmpty()) {
-            throw new NotFoundException();
-        }
-        String role = memberships.findCallerRole(groupId, caller).orElseThrow(NotFoundException::new);
-        return Role.valueOf(role);
     }
 
     private boolean isOnlyAdmin(long groupId) {

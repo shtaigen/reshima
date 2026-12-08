@@ -33,6 +33,8 @@ abstract class GroupApiTest extends ApiTest {
             {"title":"Bad Request","status":400,"detail":"The request is invalid."}""";
     static final String LAST_ADMIN = """
             {"title":"Conflict","status":409,"detail":"A group must keep at least one admin.","code":"LAST_ADMIN"}""";
+    static final String INTERNAL_ERROR = """
+            {"title":"Internal Server Error","status":500,"detail":"An unexpected error occurred."}""";
 
     static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -62,7 +64,7 @@ abstract class GroupApiTest extends ApiTest {
                 .contentType(MediaType.APPLICATION_JSON).content(jsonBody));
     }
 
-    /** A membership written directly: there is no join endpoint before FR-07. */
+    /** A membership written directly, with any role and time (the join endpoint always writes MEMBER, now). */
     void addMember(long groupId, TestUser user, Role role, Instant joinedAt) {
         jdbc.update("insert into memberships (group_id, user_id, role, joined_at) values (?, ?, ?, ?)",
                 groupId, user.id(), role.name(), java.sql.Timestamp.from(joinedAt));
@@ -112,12 +114,80 @@ abstract class GroupApiTest extends ApiTest {
         return roles.isEmpty() ? null : roles.getFirst();
     }
 
-    /** Everything of the group: the group row, its memberships and its lists; for "the database did not change". */
+    /**
+     * Everything of the group: the group row, its memberships, its lists and its invites; for "the database
+     * did not change".
+     */
     List<List<Map<String, Object>>> state(long groupId) {
         return List.of(
                 jdbc.queryForList("select * from groups where id = ?", groupId),
                 jdbc.queryForList("select * from memberships where group_id = ? order by id", groupId),
-                jdbc.queryForList("select * from week_lists where group_id = ? order by id", groupId));
+                jdbc.queryForList("select * from week_lists where group_id = ? order by id", groupId),
+                jdbc.queryForList("select * from invites where group_id = ? order by id", groupId));
+    }
+
+    // --- invites (ADR-007) ---
+
+    record CreatedInvite(long id, String code) {
+    }
+
+    ResultActions createInviteRequest(TestUser user, long groupId) throws Exception {
+        return mvc.perform(bearer(post("/api/groups/" + groupId + "/invites"), user.token()));
+    }
+
+    /** Creates an invite through the API; force a code with {@code CODES.force(..)} first if it matters. */
+    CreatedInvite createInvite(TestUser user, long groupId) throws Exception {
+        String body = createInviteRequest(user, groupId)
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        return new CreatedInvite(((Number) JsonPath.read(body, "$.id")).longValue(), JsonPath.read(body, "$.code"));
+    }
+
+    ResultActions listInvites(TestUser user, long groupId) throws Exception {
+        return mvc.perform(bearer(get("/api/groups/" + groupId + "/invites"), user.token()));
+    }
+
+    ResultActions revokeInvite(TestUser user, long groupId, long inviteId) throws Exception {
+        return mvc.perform(bearer(delete("/api/groups/" + groupId + "/invites/" + inviteId), user.token()));
+    }
+
+    MockHttpServletRequestBuilder joinRequest(TestUser user, String jsonBody) {
+        return bearer(post("/api/invites/join"), user.token())
+                .contentType(MediaType.APPLICATION_JSON).content(jsonBody);
+    }
+
+    ResultActions joinJson(TestUser user, String jsonBody) throws Exception {
+        return mvc.perform(joinRequest(user, jsonBody));
+    }
+
+    ResultActions join(TestUser user, String code) throws Exception {
+        return joinJson(user, json(Map.of("code", code)));
+    }
+
+    /** A random code nobody used yet (50 bits); all tests share one database. */
+    static String randomCode() {
+        return RANDOM_CODES.next();
+    }
+
+    private static final InviteCodeGenerator RANDOM_CODES = new InviteCodeGenerator();
+
+    static String codeJson(String code) {
+        return json(Map.of("code", code));
+    }
+
+    /** An invite written directly, for times other than now; returns its id. */
+    long insertInvite(long groupId, String code, Instant createdAt, Instant expiresAt, Instant revokedAt) {
+        Long id = jdbc.queryForObject("""
+                insert into invites (group_id, code, created_by, created_at, expires_at, revoked_at)
+                values (?, ?, null, ?, ?, ?) returning id
+                """, Long.class, groupId, code, java.sql.Timestamp.from(createdAt), java.sql.Timestamp.from(expiresAt),
+                revokedAt == null ? null : java.sql.Timestamp.from(revokedAt));
+        return id == null ? 0 : id;
+    }
+
+    /** All memberships of the user, in any group. */
+    int membershipsOf(TestUser user) {
+        return count("select count(*) from memberships where user_id = ?", user.id());
     }
 
     int count(String sql, Object... args) {

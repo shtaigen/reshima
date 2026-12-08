@@ -59,6 +59,27 @@ class CreateGroupTest extends GroupApiTest {
                 .isEqualTo(ZonedDateTime.of(saturday, LocalTime.of(22, 0), JERUSALEM).toInstant());
     }
 
+    /** ADR-005 "Wrong JSON types": a number or boolean for the name is 400, not the name "123". */
+    @Test
+    void adr005_numericOrBooleanName_400WithoutErrors_nothingCreated_stringNameSucceeds() throws Exception {
+        TestUser user = newUser("Alice");
+        String countAll = "select (select count(*) from groups) + (select count(*) from memberships)"
+                + " + (select count(*) from week_lists)";
+        int before = count(countAll);
+
+        for (String bad : new String[] {"{\"name\":123}", "{\"name\":true}", "{\"name\":1.5}"}) {
+            createGroupRequest(user, bad)
+                    .andExpect(status().isBadRequest())
+                    .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                    .andExpect(content().json(BAD_REQUEST, JsonCompareMode.STRICT));
+        }
+        assertThat(count(countAll)).isEqualTo(before);
+        assertThat(count("select count(*) from memberships where user_id = ?", user.id())).isZero();
+
+        createGroupRequest(user, "{\"name\":\"123\"}").andExpect(status().isCreated())
+                .andExpect(content().json("{\"name\":\"123\",\"role\":\"ADMIN\"}", JsonCompareMode.LENIENT));
+    }
+
     @Test
     void br10_createdExactlyAtTheClose_firstListClosesNextWeek_timesFromTheClock() throws Exception {
         Instant atClose = ZonedDateTime.of(LocalDate.of(2026, 12, 12), LocalTime.of(22, 0), JERUSALEM).toInstant();

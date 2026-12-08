@@ -123,6 +123,47 @@ class MemberChangesTest extends GroupApiTest {
         putRoleJson(f.admin(), f.group(), f.member1().id(), "{\"role\":\"ADMIN\"}").andExpect(status().isOk());
     }
 
+    /**
+     * ADR-005 "Wrong JSON types": a number or boolean for an enum is 400. Index 0 is ADMIN, so a coerced
+     * {@code {"role":0}} would promote the MEMBER target.
+     */
+    @Test
+    void adr005_numericOrBooleanRole_400WithoutErrors_targetStaysMember_stringRoleSucceeds() throws Exception {
+        Fixture f = fixture();
+        List<List<Map<String, Object>>> before = state(f.group());
+
+        for (String bad : new String[] {"{\"role\":0}", "{\"role\":true}", "{\"role\":1.0}"}) {
+            putRoleJson(f.admin(), f.group(), f.member1().id(), bad)
+                    .andExpect(status().isBadRequest())
+                    .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                    .andExpect(content().json(BAD_REQUEST, JsonCompareMode.STRICT));
+        }
+        assertThat(roleOf(f.group(), f.member1())).isEqualTo("MEMBER");
+        assertThat(state(f.group())).isEqualTo(before);
+
+        putRoleJson(f.admin(), f.group(), f.member1().id(), "{\"role\":\"ADMIN\"}").andExpect(status().isOk());
+        assertThat(roleOf(f.group(), f.member1())).isEqualTo("ADMIN");
+    }
+
+    /** ADR-005: only the constant names are enum input; a numeric string is an unknown value, not an index. */
+    @Test
+    void adr005_numericStringRole_400WithoutErrors_targetStaysMember_constantNameSucceeds() throws Exception {
+        Fixture f = fixture();
+        List<List<Map<String, Object>>> before = state(f.group());
+
+        for (String bad : new String[] {"{\"role\":\"0\"}", "{\"role\":\"1\"}"}) {
+            putRoleJson(f.admin(), f.group(), f.member1().id(), bad)
+                    .andExpect(status().isBadRequest())
+                    .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                    .andExpect(content().json(BAD_REQUEST, JsonCompareMode.STRICT));
+        }
+        assertThat(roleOf(f.group(), f.member1())).isEqualTo("MEMBER");
+        assertThat(state(f.group())).isEqualTo(before);
+
+        putRoleJson(f.admin(), f.group(), f.member1().id(), "{\"role\":\"ADMIN\"}").andExpect(status().isOk());
+        assertThat(roleOf(f.group(), f.member1())).isEqualTo("ADMIN");
+    }
+
     @Test
     void adr005_nonNumericIds_400WithoutErrors() throws Exception {
         Fixture f = fixture();

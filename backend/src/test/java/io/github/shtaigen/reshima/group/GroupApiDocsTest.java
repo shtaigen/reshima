@@ -8,7 +8,7 @@ import com.jayway.jsonpath.JsonPath;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
-/** NFR-08: every groups and members operation lists its 4xx responses as Problem Details. */
+/** NFR-08: every groups, members and invites operation lists its 4xx responses as Problem Details. */
 class GroupApiDocsTest extends GroupApiTest {
 
     @Test
@@ -22,6 +22,10 @@ class GroupApiDocsTest extends GroupApiTest {
         assertResponses(docs, "/api/groups/{groupId}/members", "get", "200", "400", "401", "404");
         assertResponses(docs, "/api/groups/{groupId}/members/{userId}/role", "put", "200", "400", "401", "403", "404", "409");
         assertResponses(docs, "/api/groups/{groupId}/members/{userId}", "delete", "204", "400", "401", "403", "404", "409");
+        assertResponses(docs, "/api/groups/{groupId}/invites", "post", "201", "400", "401", "403", "404");
+        assertResponses(docs, "/api/groups/{groupId}/invites", "get", "200", "400", "401", "403", "404");
+        assertResponses(docs, "/api/groups/{groupId}/invites/{inviteId}", "delete", "204", "400", "401", "403", "404");
+        assertResponses(docs, "/api/invites/join", "post", "200", "400", "401", "404");
         assertThat(docs).doesNotContain("CurrentUser", "currentUser");
     }
 

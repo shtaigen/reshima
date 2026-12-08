@@ -11,6 +11,7 @@ Java 21, Spring Boot 4.2, PostgreSQL 18, Flyway (ADR-002). Root `CLAUDE.md` rule
 - Tokens: only through `FirebaseJwtDecoders` (our own `JwtDecoder` and Nimbus JWK source). Never add Spring's `issuer-uri`/`jwk-set-uri` properties or a second decoder.
 - Token validators never throw: read claims raw, never with `getClaimAs*`. A validator that throws escapes the decoder and ends as a 500.
 - An endpoint that needs the caller takes a `CurrentUser` parameter (marked `@Parameter(hidden = true)` for springdoc). Do not provision users in a filter.
+- JSON types are strict (ADR-005): a number or boolean where a body has a string or an enum is 400, and enums accept only their constant names (no index, not even `"0"`). Set once in `common/json/StrictJsonTypesConfig`; never turn coercion back on for one field.
 - Error bodies come from `Problems`/`ProblemTexts` only. A new status needs its `detail` text decided in an ADR first. `detail`, `errors` and logs never contain an exception message, an input value or a token.
 - Tests never use the network: API tests extend `support.ApiTest` (fake JWK Set retriever); tokens come from `support.TestJwt`.
 
@@ -21,6 +22,11 @@ Java 21, Spring Boot 4.2, PostgreSQL 18, Flyway (ADR-002). Root `CLAUDE.md` rule
 - A 409 needs a `ConflictCode` and its text in `ProblemTexts` decided in an ADR (ADR-005). Services throw `ApiException` subclasses (`common/error`); they carry no message.
 - Time comes from the `Clock` bean; API tests set `ApiTest.CLOCK`.
 - OpenAPI (NFR-08): every operation lists its 4xx with `@ApiResponse` and `ProblemResponses` constants, and has `@ResponseStatus` for its success code (springdoc drops the default 200 once responses are declared). `GroupApiDocsTest` checks them.
+
+## Invites (ADR-007, ADR-005)
+- Create and revoke use `GroupLock` (steps 1 and 2 of membership changes). Join locks the group through the invite (literal `for update of g`) and then reads the invite again in a new statement (step 2), because the locking statement returns the invite as of its own start.
+- An invite code is a secret like a token: never logged, never in `detail`, never in an exception message.
+- Codes come only from `InviteCodeGenerator` (`SecureRandom`); API tests replace it with `ApiTest.CODES` to force codes.
 
 ## Database (ADR-003)
 - Flyway owns the schema: `src/main/resources/db/migration`. Never edit an applied migration; add `V<n>__<description>.sql`.

@@ -20,4 +20,12 @@ public final class Problems {
         ProblemTexts.forStatus(status).ifPresent(problem::setDetail);
         return problem;
     }
+
+    /** 409: {@code detail} chosen by the reason and the extension member {@code code} (ADR-005). */
+    public static ProblemDetail conflict(ConflictCode code) {
+        ProblemDetail problem = forStatus(HttpStatus.CONFLICT);
+        problem.setDetail(ProblemTexts.forConflict(code));
+        problem.setProperty("code", code.name());
+        return problem;
+    }
 }

@@ -14,6 +14,14 @@ Java 21, Spring Boot 4.2, PostgreSQL 18, Flyway (ADR-002). Root `CLAUDE.md` rule
 - Error bodies come from `Problems`/`ProblemTexts` only. A new status needs its `detail` text decided in an ADR first. `detail`, `errors` and logs never contain an exception message, an input value or a token.
 - Tests never use the network: API tests extend `support.ApiTest` (fake JWK Set retriever); tokens come from `support.TestJwt`.
 
+## Groups and access (ADR-007, ADR-005)
+- Membership in the SQL itself: every query that reads group data joins or `exists` the caller's membership; a non-member gets the same 404 as a missing id (BR-01). Never load first and filter after.
+- Membership changes follow the seven steps of ADR-007 in one transaction, in that order: lock, re-read the caller's role, role check (403), target (404), same role, last ADMIN (409), apply. Decisions use the step 2 role, never the role from the locking statement.
+- The group lock is a native query with a literal `for update of g`. Never `@Lock(PESSIMISTIC_WRITE)`: Hibernate emits `for no key update` on PostgreSQL, which does not block a foreign key's `FOR KEY SHARE`.
+- A 409 needs a `ConflictCode` and its text in `ProblemTexts` decided in an ADR (ADR-005). Services throw `ApiException` subclasses (`common/error`); they carry no message.
+- Time comes from the `Clock` bean; API tests set `ApiTest.CLOCK`.
+- OpenAPI (NFR-08): every operation lists its 4xx with `@ApiResponse` and `ProblemResponses` constants, and has `@ResponseStatus` for its success code (springdoc drops the default 200 once responses are declared). `GroupApiDocsTest` checks them.
+
 ## Database (ADR-003)
 - Flyway owns the schema: `src/main/resources/db/migration`. Never edit an applied migration; add `V<n>__<description>.sql`.
 - `ddl-auto: validate`, `open-in-view: false`. Enum-like columns are `varchar` + `CHECK`, mapped with `@Enumerated(EnumType.STRING)`.

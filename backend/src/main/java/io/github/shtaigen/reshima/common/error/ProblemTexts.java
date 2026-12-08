@@ -21,6 +21,9 @@ public final class ProblemTexts {
     public static final String INTERNAL_SERVER_ERROR = "An unexpected error occurred.";
     public static final String SERVICE_UNAVAILABLE = "Authentication is temporarily unavailable.";
 
+    /** 409 {@code LAST_ADMIN} (BR-03, ADR-005). A 409 text is chosen by its reason, never by the status. */
+    public static final String LAST_ADMIN = "A group must keep at least one admin.";
+
     private static final Map<Integer, String> BY_STATUS = Map.of(
             HttpStatus.BAD_REQUEST.value(), BAD_REQUEST,
             HttpStatus.UNAUTHORIZED.value(), UNAUTHORIZED,
@@ -36,5 +39,12 @@ public final class ProblemTexts {
 
     static Optional<String> forStatus(HttpStatusCode status) {
         return Optional.ofNullable(BY_STATUS.get(status.value()));
+    }
+
+    /** The 409 {@code detail} of a reason (ADR-005). 409 has no text by status. */
+    static String forConflict(ConflictCode code) {
+        return switch (code) {
+            case LAST_ADMIN -> LAST_ADMIN;
+        };
     }
 }

@@ -29,6 +29,7 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
  *       404; wrong method → 405; wrong media type → 415) get the fixed body for their status. Spring's
  *       own {@code detail} is replaced, because it can contain an exception message or an input value.</li>
  *   <li>Bean validation → 400 with {@code errors[{field, message}]}, never the rejected value.</li>
+ *   <li>{@link ApiException} from services → 400, 403, 404 or 409 as ADR-005 fixes them.</li>
  *   <li>Anything else → 500 with a fixed {@code detail}, logged at ERROR with the stack trace.</li>
  * </ul>
  */
@@ -39,6 +40,29 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     /** One entry of {@code errors}: the field (or parameter) and the constraint message. */
     public record FieldMessage(@Nullable String field, @Nullable String message) {
+    }
+
+    /**
+     * Errors from services (ADR-005): 404 and 403 with their fixed bodies, 409 with {@code code} and the
+     * text of its reason, 400 with or without one {@code errors} entry. Only 403 is logged (INFO), with a
+     * fixed line: no ids, no input values (NFR-02).
+     */
+    @ExceptionHandler(ApiException.class)
+    ResponseEntity<ProblemDetail> handleApi(ApiException ex) {
+        ProblemDetail body = switch (ex) {
+            case NotFoundException ignored -> Problems.forStatus(HttpStatus.NOT_FOUND);
+            case ForbiddenException ignored -> {
+                log.info("403: group role does not allow the operation");
+                yield Problems.forStatus(HttpStatus.FORBIDDEN);
+            }
+            case ConflictException conflict -> Problems.conflict(conflict.code());
+            case BadRequestException ignored -> Problems.forStatus(HttpStatus.BAD_REQUEST);
+            case InvalidFieldException invalid -> withErrors(HttpStatus.BAD_REQUEST,
+                    List.of(new FieldMessage(invalid.field(), invalid.fixedMessage())));
+        };
+        return ResponseEntity.status(body.getStatus())
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body(body);
     }
 
     @ExceptionHandler(Exception.class)

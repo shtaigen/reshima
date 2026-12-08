@@ -11,7 +11,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * The context starts against postgres:18.7, Flyway applies V1 and {@code ddl-auto: validate} passes (ADR-003).
- * Since step 1b validate compares the {@code User} entity with the {@code users} table.
+ * Since step 1b validate compares the {@code User} entity with the {@code users} table; since step 1c also
+ * {@code Group}, {@code Membership} and {@code WeekList} with their tables.
  */
 @SpringBootTest
 @Import(TestcontainersConfiguration.class)

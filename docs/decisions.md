@@ -62,6 +62,7 @@ Status: Accepted (step 1b, commit e51f873)
 - `errors[{field, message}]` only for bean validation. Unreadable JSON, a float for an integer and wrong types → 400 without `errors`, because Jackson's path can echo the structure of the input.
 - 503: the JWK Set cannot be fetched (network error, timeout, non-2xx). Spring rethrows this from the bearer token filter as `AuthenticationServiceException`, so it never reaches the entry point or the advice; our failure handler on that filter writes the 503 Problem Details. A token with an unknown `kid` while the refetch is rate-limited (ADR-006) is 401, not 503.
 - Logs: 401 reason at DEBUG (INFO would let anyone fill the logs); 403 at INFO; 503 at WARN; 500 at ERROR with the stack trace; other handled 4xx not logged. Never the token or input values.
+- 409 (step 1c review, 2026-12-08): every 409 has a stable extension member `code`, so the client shows a text in the user's language (NFR-07) and tells reasons apart on one endpoint (for example BR-12 and BR-14). `detail` is chosen by the reason, not the status. A code is not an id. Codes so far: `LAST_ADMIN`, detail "A group must keep at least one admin." (BR-03).
 - Difference from the previous project: the duplicate 409 (BR-06) carries the existing item in an extension member `duplicate`. Reason: the caller is a member of the group and already sees that item, so nothing leaks, and the client needs it to show the dialog. Other 409s carry no ids.
 
 ## ADR-006: Authentication with Firebase Auth (Google Sign-In)
@@ -91,6 +92,30 @@ Status: Planned
 
 - URLs are group-scoped: `/api/groups/{groupId}/...`. Every query that loads a group's data joins the caller's membership, so a non-member gets 404 (BR-01). ADMIN-only operations check the role and return 403 (BR-02). Author-or-ADMIN operations (BR-07) check the author and the role and return 403.
 - Why: the same IDOR protection as before (ownership in the query, not filtering after loading), adapted to groups instead of one owner.
+- Groups and members API (step 1c review, 2026-12-08). Users in paths are `users.id`; JSON is camelCase; roles are `"ADMIN"` / `"MEMBER"`.
+
+  | Request | Body | Response | Who |
+  |---|---|---|---|
+  | `POST /api/groups` | `{name}` | 201, `Location: /api/groups/{id}`, `{id, name, role}` | any user |
+  | `GET /api/groups` | | 200, `[{id, name, role}]`, ordered by `name, id` (NFR-05) | any user |
+  | `GET /api/groups/{groupId}` | | 200, `{id, name, role}` | member |
+  | `GET /api/groups/{groupId}/members` | | 200, `[{userId, displayName, role, joinedAt}]`, ordered by `joined_at, user_id` | member |
+  | `PUT /api/groups/{groupId}/members/{userId}/role` | `{role}` | 200, the member as above | ADMIN |
+  | `DELETE /api/groups/{groupId}/members/{userId}` | | 204 | self: any member (leave, FR-10); another user: ADMIN |
+
+  - Members' emails are never returned; only `GET /api/me` shows the caller's own.
+  - `PUT .../role` is idempotent: the same role again returns 200 and changes nothing. An ADMIN may demote themself while another ADMIN remains.
+  - FR-04 is one transaction: the group with the default schedule (constants in the service, BR-10), the creator's ADMIN membership and the first ACTIVE list (LS-01). `started_at` is now; `closes_at` is the first schedule moment strictly after now, computed with `java.time` in the group's time zone. Time comes from a `Clock` bean.
+  - Group name (BR-16): `strip()`, then 1..50 code points (as `varchar(50)` counts, not `String.length()`), no NUL (PostgreSQL would reject it with an error, a 500). A missing or null name fails the same rule. Errors: 400 with `errors[{field: "name", message}]`, messages `must not be blank`, `must be at most 50 characters`, `must not contain NUL characters`. Unknown role or non-numeric ids → 400 without `errors` (ADR-005).
+  - Membership changes (`PUT .../role`, `DELETE .../members/{userId}`), in one transaction, in this order:
+    1. Load the caller's membership and lock the group row: `memberships join groups ... where group_id = :groupId and user_id = :caller for update of groups`. No row → 404.
+    2. Target is not the caller and the caller is not ADMIN → 403.
+    3. Target is not a member → 404.
+    4. No ADMIN would remain → 409 `LAST_ADMIN` (BR-03), except when the caller leaves as the only member: then the group is deleted (its lists and invites cascade, ADR-003).
+    5. Apply the change.
+  - Only self-demotion or self-leaving can hit the last-ADMIN rule: an ADMIN changing another ADMIN means there are at least two.
+  - Why the lock: two ADMINs demoting themselves at the same moment would both count two ADMINs and leave none; the database cannot hold "at least one ADMIN" as a constraint. Later operations that change memberships of a group (FR-07 join) take the same lock or rely on the foreign key's lock on the group row.
+  - Membership in the SQL itself: the step 1 query for all changes; `GET /api/groups` selects from the caller's memberships; `GET /api/groups/{groupId}` joins the caller's membership; `GET .../members` has an `exists` on the caller's membership, and an empty result is 404 (a group always has a member).
 
 ## ADR-008: Concurrency on items
 Status: Planned

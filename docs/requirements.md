@@ -134,7 +134,7 @@ duplicate (BR-06).
 |---|---|---|
 | BR-01 | Group access is checked in the database query by membership. A group, list or item of a group the caller does not belong to returns 404, the same as a missing one (no IDOR, no existence leak). | PD (ADR-007) |
 | BR-02 | Operations marked ADMIN return 403 for a MEMBER. | UB, PD |
-| BR-03 | A group always has at least one ADMIN. Demoting, removing or the leaving of the last ADMIN is rejected with 409. Account deletion follows FR-03 instead. | PD |
+| BR-03 | A group always has at least one ADMIN. Demoting, removing or the leaving of the last ADMIN is rejected with 409, unless the leaver is the only member: then the group is deleted with its lists and invites. Account deletion follows FR-03 instead. | PD (step 1c review) |
 | BR-04 | Item name: required, not blank, at most 100 characters after stripping (Java `strip()`), stored as typed apart from stripping. Note: optional, at most 200 characters. No NUL characters. | PD |
 | BR-05 | Quantity: greater than 0, at most 9999, at most 2 decimal places. Units: `PCS`, `PACK`, `KG`, `G`, `L`, `ML`. Default: 1 `PCS`. | PD (agreed in review) |
 | BR-06 | **Duplicate**: an item in the active list with status NEEDED whose normalized name (BR-13) equals the new one. Adding a duplicate without an explicit choice returns 409 with the existing item, so the client can offer: raise its quantity (only when the unit is the same) or add a separate item. A BOUGHT item is not a duplicate. | UB, PD (ADR-009) |

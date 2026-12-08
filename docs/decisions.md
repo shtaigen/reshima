@@ -52,20 +52,20 @@ Status: Planned
 - DTOs are Java records; mapping by hand; entities never leave the service layer.
 
 ## ADR-005: Errors
-Status: Planned
+Status: Accepted (step 1b, commit e51f873)
 
 - One `@RestControllerAdvice` returns RFC 9457 Problem Details for every error; 400 with `errors[{field, message}]` without rejected values; a catch-all 500 with a fixed text; `accept-float-as-int: false`.
 - 401 (no, malformed, expired or otherwise invalid token) and 403 from Spring Security are Problem Details too: our own `AuthenticationEntryPoint` and `AccessDeniedHandler`. The 401 body has a fixed `detail` that does not say which check failed; the header `WWW-Authenticate: Bearer` stays. The reason is logged, never the token.
 - Framework errors go through the same advice (it extends `ResponseEntityExceptionHandler`): unreadable JSON, a float for an integer, wrong types → 400; unknown path → 404; wrong method → 405; wrong media type → 415. `detail` never contains an exception message or an input value.
 - Catch-all: any other exception → 500 with a fixed `detail`, logged with the stack trace.
-- Body (step 1b plan review): `type` omitted (`about:blank`); `title` = the HTTP reason phrase; fixed `detail`: 400 "The request is invalid.", 401 "Authentication is required.", 403 "Access is denied.", 404 "Not found.", 405 "Method not allowed.", 415 "Unsupported media type.", 500 "An unexpected error occurred.", 503 "Authentication is temporarily unavailable." Errors added later (409, the BR-06 duplicate) get their texts in their own step.
+- Body (step 1b plan review): `type` omitted (`about:blank`); `title` = the HTTP reason phrase; fixed `detail`: 400 "The request is invalid.", 401 "Authentication is required.", 403 "Access is denied.", 404 "Not found.", 405 "Method not allowed.", 415 "Unsupported media type.", 500 "An unexpected error occurred.", 503 "Authentication is temporarily unavailable." Errors added later (409, the BR-06 duplicate) get their texts in their own step; until then a framework status without a text here (for example 406, 413) has `title` and `status` but no `detail`.
 - `errors[{field, message}]` only for bean validation. Unreadable JSON, a float for an integer and wrong types → 400 without `errors`, because Jackson's path can echo the structure of the input.
 - 503: the JWK Set cannot be fetched (network error, timeout, non-2xx). Spring rethrows this from the bearer token filter as `AuthenticationServiceException`, so it never reaches the entry point or the advice; our failure handler on that filter writes the 503 Problem Details. A token with an unknown `kid` while the refetch is rate-limited (ADR-006) is 401, not 503.
 - Logs: 401 reason at DEBUG (INFO would let anyone fill the logs); 403 at INFO; 503 at WARN; 500 at ERROR with the stack trace; other handled 4xx not logged. Never the token or input values.
 - Difference from the previous project: the duplicate 409 (BR-06) carries the existing item in an extension member `duplicate`. Reason: the caller is a member of the group and already sees that item, so nothing leaks, and the client needs it to show the dialog. Other 409s carry no ids.
 
 ## ADR-006: Authentication with Firebase Auth (Google Sign-In)
-Status: Planned
+Status: Accepted (step 1b, commit e51f873)
 
 - Decision: the app signs in with Google through Firebase Authentication. The backend is a Spring Security OAuth2 resource server (`spring-boot-starter-security-oauth2-resource-server`) that accepts only Firebase ID tokens. It issues no tokens and stores no passwords. Checked at step 1b in the Firebase documentation ("Verify ID tokens using a third-party JWT library") and in the live discovery document `https://securetoken.google.com/reshima-1/.well-known/openid-configuration`.
 - Token checks (all must pass, otherwise 401):
@@ -78,9 +78,10 @@ Status: Planned
 - Security: stateless, no session, CSRF off (bearer tokens only, no cookies). Every path requires a valid token (`anyRequest().authenticated()`), so an unknown path is 401 without a token and 404 with one. Only `/v3/api-docs/**` and `/swagger-ui/**` are open for now (decided for production at step 3a).
 - Firebase project: id `reshima-1`, number `303077156630`, created at step 0e (2026-12-07). Only the Google provider is enabled.
 - User provisioning (FR-01): every endpoint that needs the caller takes a `CurrentUser` argument; its `HandlerMethodArgumentResolver` resolves the user by `sub` (= `firebase_uid`). Not a filter, so 404s and the API docs never touch the database. If absent, the row is created; concurrent first requests must not fail (insert with `on conflict (firebase_uid) do nothing`, then select). If `email` or the computed display name changed, the row is updated.
-  - `display_name`: claim `name` stripped (Java `strip()`); if blank or absent, the part of the stored `email` (rule below) before its last `@` (the whole value if it has no `@`); if that is blank too or there is no stored email, `User`. NUL characters are removed; the result is cut to 100 code points without splitting a surrogate pair. Reason: Google accounts almost always have a name; the email part is still recognisable within a family group, and only group members see it.
+  - `display_name`: claim `name` with NUL characters removed, then stripped (Java `strip()`), so a name of only NULs and spaces falls back like a blank one; if blank or absent, the part of the stored `email` (rule below) before its last `@` (the whole value if it has no `@`); if that is blank too or there is no stored email, `User`. The result is cut to 100 code points without splitting a surrogate pair. Reason: Google accounts almost always have a name; the email part is still recognisable within a family group, and only group members see it.
   - `email`: claim `email` as given; null if absent, longer than 320 code points or containing NUL (PostgreSQL cannot store NUL). `email_verified` is not stored and not required: email is not used for authorization, and only the Google provider is enabled (ADR-019).
   - All lengths (`sub` 128, `email` 320, display name 100) are counted in code points, like PostgreSQL `varchar(n)`.
+  - A `name` or `email` claim that is not a JSON string counts as absent (Nimbus passes custom claims through raw).
 - Endpoint for step 1b: `GET /api/me` returns `{id, email, displayName}` of the caller (and creates the user on the first call).
 - Why: no passwords, password reset or SMS to build; Firebase refreshes tokens on the device; the account fits Google Play. For the interview: the previous project's ADR said "in production tokens would come from an identity provider via JWKS and only the decoder changes"; here that is done.
 - Alternatives: own email + password with own JWT (more code, more risk); phone number with SMS (cost, abuse protection); Google ID token from Credential Manager verified directly without Firebase (possible, but token refresh becomes our problem, and Firebase is needed for push later anyway).

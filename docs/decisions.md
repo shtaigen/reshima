@@ -106,16 +106,18 @@ Status: Planned
   - Members' emails are never returned; only `GET /api/me` shows the caller's own.
   - `PUT .../role` is idempotent: the same role again returns 200 and changes nothing. An ADMIN may demote themself while another ADMIN remains.
   - FR-04 is one transaction: the group with the default schedule (constants in the service, BR-10), the creator's ADMIN membership and the first ACTIVE list (LS-01). `started_at` is now; `closes_at` is the first schedule moment strictly after now, computed with `java.time` in the group's time zone. Time comes from a `Clock` bean.
-  - Group name (BR-16): `strip()`, then 1..50 code points (as `varchar(50)` counts, not `String.length()`), no NUL (PostgreSQL would reject it with an error, a 500). A missing or null name fails the same rule. Errors: 400 with `errors[{field: "name", message}]`, messages `must not be blank`, `must be at most 50 characters`, `must not contain NUL characters`. Unknown role or non-numeric ids → 400 without `errors` (ADR-005).
+  - Group name (BR-16): `strip()`, then 1..50 code points (as `varchar(50)` counts, not `String.length()`), no NUL (PostgreSQL would reject it with an error, a 500). A missing or null name fails the same rule. Errors: 400 with `errors[{field: "name", message}]`, messages `must not be blank`, `must be at most 50 characters`, `must not contain NUL characters`. When the name breaks several rules, `errors` has one entry: the first failed check in the order blank, length, NUL. A missing, null or unknown role, or a non-numeric id → 400 without `errors` (ADR-005).
   - Membership changes (`PUT .../role`, `DELETE .../members/{userId}`), in one transaction, in this order:
-    1. Load the caller's membership and lock the group row: `memberships join groups ... where group_id = :groupId and user_id = :caller for update of groups`. No row → 404.
-    2. Target is not the caller and the caller is not ADMIN → 403.
-    3. Target is not a member → 404.
-    4. No ADMIN would remain → 409 `LAST_ADMIN` (BR-03), except when the caller leaves as the only member: then the group is deleted (its lists and invites cascade, ADR-003).
-    5. Apply the change.
+    1. Lock the group row through the caller's membership: native `select ... from memberships m join groups g on g.id = m.group_id where m.group_id = :groupId and m.user_id = :caller for update of g`. No row → 404. The literal `for update`: Hibernate's `PESSIMISTIC_WRITE` emits `for no key update` on PostgreSQL, which does not conflict with the `FOR KEY SHARE` that a foreign key check takes, so FR-07 join would not wait (step 1c plan review).
+    2. Read the caller's membership again in a new statement. No row → 404. Later steps use this role. Why: under Read Committed the locking statement returns the joined membership row as of its own start; if it waited for a transaction that demoted or removed the caller, it would still see the old role (step 1c plan review).
+    3. `PUT .../role`: the caller is not ADMIN → 403, for any target including the caller. `DELETE`: the target is not the caller and the caller is not ADMIN → 403.
+    4. Target is not a member → 404.
+    5. `PUT .../role` with the target's current role → 200 without a write.
+    6. No ADMIN would remain → 409 `LAST_ADMIN` (BR-03), except when the caller leaves as the only member: then the group is deleted (its lists and invites cascade, ADR-003).
+    7. Apply the change.
   - Only self-demotion or self-leaving can hit the last-ADMIN rule: an ADMIN changing another ADMIN means there are at least two.
   - Why the lock: two ADMINs demoting themselves at the same moment would both count two ADMINs and leave none; the database cannot hold "at least one ADMIN" as a constraint. Later operations that change memberships of a group (FR-07 join) take the same lock or rely on the foreign key's lock on the group row.
-  - Membership in the SQL itself: the step 1 query for all changes; `GET /api/groups` selects from the caller's memberships; `GET /api/groups/{groupId}` joins the caller's membership; `GET .../members` has an `exists` on the caller's membership, and an empty result is 404 (a group always has a member).
+  - Membership in the SQL itself: steps 1 and 2 for all changes; `GET /api/groups` selects from the caller's memberships; `GET /api/groups/{groupId}` joins the caller's membership; `GET .../members` has an `exists` on the caller's membership, and an empty result is 404 (a group always has a member).
 
 ## ADR-008: Concurrency on items
 Status: Planned

@@ -10,3 +10,10 @@ spring:
     hibernate:
       ddl-auto: validate   # Flyway owns the schema (ADR-003)
     open-in-view: false    # ADR-003
+  jackson:
+    deserialization:
+      accept-float-as-int: false   # ADR-005: a float for an integer field is 400
+
+reshima:
+  firebase:
+    project-id: reshima-1   # ADR-006: issuer and audience derive from it

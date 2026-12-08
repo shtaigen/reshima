@@ -11,7 +11,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * The context starts against postgres:18.7, Flyway applies V1 and {@code ddl-auto: validate} passes (ADR-003).
- * There are no entities yet, so validate has nothing to compare; it becomes a real check with the first entity.
+ * Since step 1b validate compares the {@code User} entity with the {@code users} table.
  */
 @SpringBootTest
 @Import(TestcontainersConfiguration.class)

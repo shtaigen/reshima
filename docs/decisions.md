@@ -291,13 +291,35 @@ Status: Accepted (step 1f, commit 672c4f7; details: step 1f review, 2026-12-09)
 - Why polling: simple and reliable on mobile networks; WebSocket on Android needs connection handling across background, Doze and network changes, too much work for a list that changes a few times a day. This replaces the WebSocket idea from the first discussion.
 
 ## ADR-011: Weekly close
-Status: Planned
+Status: Planned; the close job specified for step 1g-1 (2026-12-09)
 
 - `closes_at` is stored on each list when it is created, computed from the group's day, local time and time zone with `java.time` (daylight saving handled). Default Saturday 22:00 `Asia/Jerusalem` (BR-10).
 - A `@Scheduled` job every minute closes every ACTIVE list with `closes_at <= now`, one transaction per group: archive the list, create the next empty one. Nothing is carried over (BR-11). The job is idempotent: the partial unique index (one ACTIVE list per group) and the status check make a second run a no-op.
 - A changed schedule (FR-11) applies to the next list, not the current one.
 - One backend instance in the MVP, so no distributed lock; with several instances, ShedLock or `SELECT ... FOR UPDATE SKIP LOCKED`.
 - Consequence: an item added a second before the close lands in the archived week; FR-19 copies it back.
+
+- Close job (step 1g-1 review, 2026-12-09; FR-20, LS-02, BR-10, BR-11, BR-12).
+  - Run: `@Scheduled` with a fixed delay of one minute (runs never overlap). One `now` per run from the `Clock` bean, truncated to microseconds (ADR-003); no other source of time. Candidates: `select id, group_id from week_lists where status = 'ACTIVE' and closes_at <= :now order by closes_at, id`, without a lock (index `ix_week_lists_active_closes_at`). Then each group is closed in its own transaction, in a separate bean with `@Transactional` (a call inside the same class would bypass the transaction proxy).
+  - Scheduling is switched on by a property, on by default and off in tests: a background run with the tests' `MutableClock` would archive lists in the middle of other tests. Tests call the job's method directly and move `MutableClock`; one test checks that with the property on the task is registered.
+  - Close of one group, in one transaction, in this order:
+    1. Lock the group row: native `select g.id from groups g where g.id = :groupId for update` (literal `for update`, as in ADR-007). No row (the group was deleted meanwhile) → skip, nothing written.
+    2. Lock the list in a new statement: native `select l.* from week_lists l where l.group_id = :groupId and l.status = 'ACTIVE' and l.closes_at <= :now for update of l`, mapped to `WeekList` — the same row lock that every item change takes (ADR-007, ADR-008). No row (already closed, or not due) → skip. After a wait PostgreSQL rechecks the condition on the latest version of the row (EvalPlanQual), so this is also the idempotency check.
+    3. `WeekList.archive(now)`: status not ACTIVE → an error (cannot happen after step 2); `status = ARCHIVED`, `closed_at = now`. `revision` is not changed (the archived list never changes again, BR-12; an ETag for history is decided at step 1g-2). Items stay as they are, NEEDED ones included (BR-11).
+    4. Flush, then insert the new list: `WeekList.active(groupId, now, WeeklyClose.nextClosesAt(now, day, time, zone))` with the schedule read from the locked group row. Why the flush: with `IDENTITY` keys Hibernate inserts at `persist`, while the update of the old list is written at flush, so without it the new ACTIVE row would come before the old one is ARCHIVED and break `uq_week_lists_one_active_per_group`. The plan verifies the order in the Hibernate source (`ActionQueue`).
+  - `started_at` of the new list is the actual moment of the close (`now`, at most about a minute after the planned `closes_at`), not the planned moment (step 1g-1 review, user decision). `closed_at` of the old list is the same `now`.
+  - Missed closes (the server was down): one archive and one new list whose `closes_at` is the next schedule moment strictly after `now`; no empty weeks are created for the missed ones (step 1g-1 review, user decision).
+  - Lock order: group, then list. Why the group lock: with the list lock only, the close would deadlock with the only member leaving (BR-03): the leave holds the group and its cascade delete waits for the list row, while the close holds the list row and its insert of the new list waits for the group at the foreign key check (`FOR KEY SHARE` against the leave's `for update`). With group → list there is no cycle: the group delete takes the same order, role changes and joins take only the group, item changes take only the list (ADR-007). The schedule change of step 1g-4 takes the group lock, so the close reads a schedule that no transaction is changing.
+  - Concurrency:
+    - an item change that waited for the close → 409 `LIST_ARCHIVED` (EvalPlanQual returns the archived row; ADR-007);
+    - the close that waited for an item change archives the list with the `revision` that change raised (without the list lock Hibernate would write every column from a stale state and bring the old `revision` back, the lesson of M6 in steps 1e-1..1e-3);
+    - the group deleted while the close waits → step 1 finds no row → skip; the close holding the group → the leave waits and then deletes both lists by cascade;
+    - a second run, or a run that waited for the first → step 2 finds no row → skip.
+  - Failure of one group: its transaction rolls back, ERROR with the group id and the stack trace; the other groups are still closed. The next run retries it (the list is still ACTIVE and due).
+  - ETag (ADR-010): the new list has a new id, so a client polling with the old week's ETag gets 200 with the new, empty list; the `ls02_newWeek_*` cases are repeated with the real job instead of the SQL helper.
+  - Logs: INFO for each closed group with ids only (group, archived list, new list, new `closes_at`); ERROR for a failed group; DEBUG for a skipped group; a run with nothing due writes nothing (it runs every minute). No names.
+  - Tests of the race "an item change waits for the close" need the close to stop while it holds the list lock; the plan proposes the way (for example a test-only probe in the close transaction that does nothing in production) and checks it against the rule of deterministic races (DataApiTest, LockHolder, `pg_blocking_pids`, bounded waits).
+  - Mutation check (ADR-016), each killed by its effect: without `for update of l` (a stale `revision` written back, an item change after the close not 409); without the group lock (the deadlock with the only member leaving, PostgreSQL aborts one side); without the flush (the one-ACTIVE-list index); `closes_at <= :now` turned into `(... or true)` (a list not yet due is closed); one group's failure stopping the run (the next group stays ACTIVE).
 
 ## ADR-012: Android stack
 Status: Planned

@@ -1,6 +1,7 @@
 package io.github.shtaigen.reshima.list;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
@@ -10,10 +11,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.http.HttpHeaders;
+import org.springframework.test.web.servlet.ResultActions;
 
 /**
- * NFR-02: item names, notes, deltas and statuses are never logged; 409 and handled 400 are not logged
- * (ADR-005).
+ * NFR-02: item names, notes, deltas, statuses and {@code If-None-Match} values are never logged; 409, handled
+ * 400 and 304 are not logged (ADR-005, ADR-010).
  */
 @ExtendWith(OutputCaptureExtension.class)
 class ListLogTest extends ListApiTest {
@@ -88,5 +91,34 @@ class ListLogTest extends ListApiTest {
         assertThat(output.getAll()).doesNotContain(name).doesNotContain(note).doesNotContain(otherName)
                 .doesNotContain(longNote.substring(0, 41)).doesNotContain("7654321").doesNotContain("STALE_VERSION");
         assertThat(output.getAll().split("403: group role does not allow the operation", -1)).hasSize(2);
+    }
+
+    /**
+     * NFR-02 for ADR-010: the {@code If-None-Match} value is not in the output of a 304, a 200 (no match, a
+     * malformed value, a valid tag followed by junk) or a 404 of a non-member; a 304 is not logged.
+     */
+    @Test
+    void nfr02_ifNoneMatchValueNotLogged_in304_200_404(CapturedOutput output) throws Exception {
+        Owner o = owner("Mom");
+        TestUser outsider = newUser("Outsider");
+        String tag = "tag-" + UUID.randomUUID();
+        String malformed = "malformed-" + UUID.randomUUID();
+        String junk = "junk-" + UUID.randomUUID();
+        String current = "W/\"" + o.list() + "-0\"";
+        int before = output.getAll().length();
+
+        getActiveWith(o.user(), o.group(), current + ", W/\"" + tag + "\"").andExpect(status().isNotModified());
+        getActiveWith(o.user(), o.group(), "W/\"" + tag + "\"").andExpect(status().isOk());
+        getActiveWith(o.user(), o.group(), malformed).andExpect(status().isOk());
+        getActiveWith(o.user(), o.group(), current + ", " + junk).andExpect(status().isOk());
+        getActiveWith(outsider, o.group(), "W/\"" + tag + "\"").andExpect(status().isNotFound());
+
+        assertThat(output.getAll()).doesNotContain(tag).doesNotContain(malformed).doesNotContain(junk);
+        assertThat(output.getAll().substring(before)).doesNotContainIgnoringCase("not modified");
+    }
+
+    private ResultActions getActiveWith(TestUser user, long groupId, String ifNoneMatch) throws Exception {
+        return mvc.perform(bearer(get("/api/groups/" + groupId + "/lists/active"), user.token())
+                .header(HttpHeaders.IF_NONE_MATCH, ifNoneMatch));
     }
 }

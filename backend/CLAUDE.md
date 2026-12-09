@@ -37,6 +37,9 @@ Java 21, Spring Boot 4.2, PostgreSQL 18, Flyway (ADR-002). Root `CLAUDE.md` rule
 - BR-07 (author or ADMIN) lives in `WeekList.editItem`/`deleteItem`; the service passes the caller's id and whether the role is ADMIN. That role comes from `WeekListRepository.findCallerRole`, a new statement after `lockForCaller`; never from the locking statement or a read before it (ADR-007 edit and delete).
 - No group lock for item changes: a role change takes only the group lock, an item change only the list lock (ADR-007).
 - An item is deleted by `WeekList.deleteItem` (orphan removal on `items`), never by `deleteById` or SQL.
+- Active list ETag (ADR-010): built only by `ListETag`, `If-None-Match` parsed only by `IfNoneMatch`. Never Spring's `ETag.parse` (lenient) or `HttpHeaders.getIfNoneMatch()` (throws, a 500 that logs the value).
+- The view returns no `ResponseEntity` and has no `@ResponseStatus`: Spring MVC re-checks `If-None-Match` for a 200 `ResponseEntity` with its own parser, and `@ResponseStatus` would overwrite the 304. The controller sets `ETag` and `Cache-Control: no-store` itself (ADR-010).
+- A 304 is decided from the list row of `findActiveForCaller` alone and never touches `items` (the SQL log test in `ListETagTest` pins it).
 - `list/` checks membership in its own native SQL and imports nothing from `group/`. A 409 payload (`duplicate`) is a DTO passed in `ConflictException` members, never an entity.
 
 ## Database (ADR-003)

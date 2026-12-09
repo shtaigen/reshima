@@ -4,11 +4,17 @@ import io.github.shtaigen.reshima.common.error.BadRequestException;
 import io.github.shtaigen.reshima.common.openapi.ProblemResponses;
 import io.github.shtaigen.reshima.user.CurrentUser;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
+import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import java.math.BigDecimal;
 import java.net.URI;
+import org.jspecify.annotations.Nullable;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -25,23 +31,64 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 class ListController {
 
+    /** ADR-010: a shared cache must not store the list; the client keeps the ETag and the list itself. */
+    static final String NO_STORE = "no-store";
+
+    private static final String ETAG_DESCRIPTION = "Weak ETag of the list: W/\"<listId>-<revision>\"; opaque";
+    private static final String CACHE_CONTROL_DESCRIPTION = "Always no-store";
+
     private final ListService listService;
 
     ListController(ListService listService) {
         this.listService = listService;
     }
 
-    /** FR-12 (member). */
+    /**
+     * FR-12 (member) with ETag and {@code If-None-Match} (ADR-010, NFR-06): 200 with the body, or 304 without a
+     * body; both carry the current {@code ETag} and {@code Cache-Control: no-store}. The condition is parsed only
+     * by {@link IfNoneMatch} from the raw header lines. Deliberately no {@code ResponseEntity}: Spring MVC would
+     * check {@code If-None-Match} again for a 200 with an {@code ETag}, with its own lenient parser, and could turn
+     * our 200 into a 304. Deliberately no {@code @ResponseStatus}: it is applied after the handler and would
+     * overwrite the 304. The header value is never logged (NFR-02).
+     */
     @GetMapping("/api/groups/{groupId}/lists/active")
-    @ResponseStatus(HttpStatus.OK)
+    @Parameter(in = ParameterIn.HEADER, name = HttpHeaders.IF_NONE_MATCH, required = false,
+            description = "ETag of a previous 200, sent back unchanged; `*` matches any active list",
+            schema = @Schema(type = "string"))
+    @ApiResponse(responseCode = "200", description = "The active list",
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ActiveListResponse.class)),
+            headers = {
+                    @Header(name = HttpHeaders.ETAG, description = ETAG_DESCRIPTION,
+                            schema = @Schema(type = "string")),
+                    @Header(name = HttpHeaders.CACHE_CONTROL, description = CACHE_CONTROL_DESCRIPTION,
+                            schema = @Schema(type = "string"))})
+    @ApiResponse(responseCode = "304", description = "Not modified since the ETag in If-None-Match (no body)",
+            content = @Content(),
+            headers = {
+                    @Header(name = HttpHeaders.ETAG, description = ETAG_DESCRIPTION,
+                            schema = @Schema(type = "string")),
+                    @Header(name = HttpHeaders.CACHE_CONTROL, description = CACHE_CONTROL_DESCRIPTION,
+                            schema = @Schema(type = "string"))})
     @ApiResponse(responseCode = "400", description = ProblemResponses.BAD_REQUEST, content = @Content(
             mediaType = ProblemResponses.MEDIA_TYPE, schema = @Schema(implementation = ProblemDetail.class)))
     @ApiResponse(responseCode = "401", description = ProblemResponses.UNAUTHORIZED, content = @Content(
             mediaType = ProblemResponses.MEDIA_TYPE, schema = @Schema(implementation = ProblemDetail.class)))
     @ApiResponse(responseCode = "404", description = ProblemResponses.NOT_FOUND, content = @Content(
             mediaType = ProblemResponses.MEDIA_TYPE, schema = @Schema(implementation = ProblemDetail.class)))
-    ActiveListResponse active(@Parameter(hidden = true) CurrentUser user, @PathVariable long groupId) {
-        return listService.active(user.id(), groupId);
+    @Nullable ActiveListResponse active(@Parameter(hidden = true) CurrentUser user, @PathVariable long groupId,
+                                        HttpServletRequest request, HttpServletResponse response) {
+        IfNoneMatch condition = IfNoneMatch.parse(request.getHeaders(HttpHeaders.IF_NONE_MATCH));
+        ActiveListView view = listService.active(user.id(), groupId, condition);
+        response.setHeader(HttpHeaders.ETAG, view.etag().headerValue());
+        response.setHeader(HttpHeaders.CACHE_CONTROL, NO_STORE);
+        return switch (view) {
+            case ActiveListView.Modified modified -> modified.body();
+            case ActiveListView.NotModified notModified -> {
+                response.setStatus(HttpStatus.NOT_MODIFIED.value());
+                yield null;
+            }
+        };
     }
 
     /**

@@ -38,18 +38,25 @@ public class ListService {
     }
 
     /**
-     * FR-12: the ACTIVE list joined with the caller's membership (no row → 404, BR-01), then its items in a
-     * second statement, so {@code revision} is never newer than the items; ordered by {@link ItemOrder}.
+     * FR-12 with ADR-010, one read-only transaction, no lock. Statement 1: the ACTIVE list joined with the
+     * caller's membership (no row → 404, BR-01), so membership is decided before the condition. The ETag comes
+     * from that row; a match → {@link ActiveListView.NotModified} without touching the items (the lazy collection
+     * stays uninitialized). Otherwise statement 2 reads the items, so {@code revision} is never newer than the
+     * items; ordered by {@link ItemOrder}; the body and the ETag come from the same row.
      */
     @Transactional(readOnly = true)
-    public ActiveListResponse active(long caller, long groupId) {
+    public ActiveListView active(long caller, long groupId, IfNoneMatch condition) {
         WeekList list = weekLists.findActiveForCaller(groupId, caller).orElseThrow(NotFoundException::new);
+        ListETag etag = ListETag.of(list);
+        if (condition.matches(etag)) {
+            return new ActiveListView.NotModified(etag);
+        }
         List<ItemResponse> items = list.getItems().stream()
                 .sorted(ItemOrder.COMPARATOR)
                 .map(ItemResponse::from)
                 .toList();
-        return new ActiveListResponse(list.getId(), list.getStartedAt(), list.getClosesAt(), list.getRevision(),
-                items);
+        return new ActiveListView.Modified(etag, new ActiveListResponse(list.getId(), list.getStartedAt(),
+                list.getClosesAt(), list.getRevision(), items));
     }
 
     /**

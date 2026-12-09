@@ -45,13 +45,13 @@ Status: Accepted (step 1a, commit 6919649)
 - Why: the same reasons as in the previous project: a reviewable schema, fail-fast on drift, no hidden queries.
 
 ## ADR-004: Backend structure
-Status: Accepted for the list view and item add (step 1e-1, commit 26fc5f8); quantity, bought, edit and delete go through the aggregate in steps 1e-2 and 1e-3
+Status: Accepted for the list view and item add (step 1e-1, commit 26fc5f8) and for the quantity delta and status (step 1e-2, commit 1b2da80); edit and delete go through the aggregate in step 1e-3
 
 - Package by feature: `user/`, `group/` (groups, memberships, invites), `list/` (week lists and items), `common/`.
 - `WeekList` is the aggregate root for items: every item change goes through it, so BR-06, BR-07 and BR-12 live in one place and are plain unit tests.
 - DTOs are Java records; mapping by hand; entities never leave the service layer.
 - Step 1e-1 (2026-12-08): `WeekList` holds its items as a lazy one-to-many; a change loads the list with the lock of ADR-007 (lists and items) first, so the items are read after the lock. `WeekList.addItem(...)` checks BR-12 and BR-06 and raises `revision` (ADR-008). Packages: `list/` gets `Item`, `ItemStatus`, `Unit`, `Category`; the membership checks of `list/` are in its own queries (no dependency on `group/`'s package-private classes).
-- Step 1e-2 (2026-12-09): `WeekList.changeQuantity(...)` and `WeekList.setStatus(...)` find the item among the list's items, check BR-12 and the quantity range, change the item and raise `revision` (ADR-007 quantity and status, ADR-008).
+- Step 1e-2 (2026-12-09, commit 1b2da80): `WeekList.changeQuantity(...)` and `WeekList.setStatus(...)` find the item among the list's items, check BR-12 and the quantity range, change the item and raise `revision` (ADR-007 quantity and status, ADR-008).
 
 ## ADR-005: Errors
 Status: Accepted (step 1b, commit e51f873; 409 codes step 1c, commit e17945a; wrong JSON types and invites step 1d, commit 5a16cb2; items and strings for numbers step 1e-1, commit 26fc5f8)
@@ -94,7 +94,7 @@ Status: Accepted (step 1b, commit e51f873)
 - Alternatives: own email + password with own JWT (more code, more risk); phone number with SMS (cost, abuse protection); Google ID token from Credential Manager verified directly without Firebase (possible, but token refresh becomes our problem, and Firebase is needed for push later anyway).
 
 ## ADR-007: Authorization by group membership
-Status: Accepted for groups, members and invites (steps 1c and 1d, commits e17945a and 5a16cb2); the share link is Planned for step 3a; lists and items: view and add Accepted (step 1e-1, commit 26fc5f8); the author-or-ADMIN rule for items (BR-07) is implemented in step 1e-3
+Status: Accepted for groups, members and invites (steps 1c and 1d, commits e17945a and 5a16cb2); the share link is Planned for step 3a; lists and items: view and add Accepted (step 1e-1, commit 26fc5f8), quantity delta and status Accepted (step 1e-2, commit 1b2da80); the author-or-ADMIN rule for items (BR-07) is implemented in step 1e-3
 
 - URLs are group-scoped: `/api/groups/{groupId}/...`. Every query that loads a group's data joins the caller's membership, so a non-member gets 404 (BR-01). ADMIN-only operations check the role and return 403 (BR-02). Author-or-ADMIN operations (BR-07) check the author and the role and return 403.
 - Why: the same IDOR protection as before (ownership in the query, not filtering after loading), adapted to groups instead of one owner.
@@ -178,7 +178,7 @@ Status: Accepted for groups, members and invites (steps 1c and 1d, commits e1794
   - A list is writable while it is ACTIVE, also after `closes_at` until the weekly close job archives it (at most a minute, ADR-011); the status is the truth, not `closes_at`.
   - View: the ACTIVE list joined with the caller's membership (`... where l.group_id = :groupId and l.status = 'ACTIVE'`; no row → 404), then its items in a second statement, read after the list so `revision` is never newer than the items (ETag in step 1f). Order (NFR-05) by a Java comparator: category in the order of requirements section 5, then NEEDED before BOUGHT (explicit: alphabetical order would put BOUGHT first), then `created_at`, then `id`.
 
-- Quantity and status (step 1e-2, 2026-12-09; FR-15, BR-05, BR-07, BR-09, BR-12, IT-02, IT-03; ADR-008).
+- Quantity and status (step 1e-2, 2026-12-09, commit 1b2da80; FR-15, BR-05, BR-07, BR-09, BR-12, IT-02, IT-03; ADR-008).
 
   | Request | Body | Response | Who |
   |---|---|---|---|
@@ -203,16 +203,17 @@ Status: Accepted for groups, members and invites (steps 1c and 1d, commits e1794
     1. Lock the list through the caller's membership: the add's step 1 query (`lockForCaller`, `for update of l`). No row → 404. This is the membership check in the SQL itself.
     2. `WeekList.changeQuantity(itemId, delta, now)` / `WeekList.setStatus(itemId, status, caller, now)`: the item among the list's items (loaded lazily, after the lock) with this id, else 404 (an item of another list or group, also for a member of both groups); status not ACTIVE → 409 `LIST_ARCHIVED`; then the result check or the same-status case; then the change.
   - Why the list lock (ADR-008): two deltas at the same moment run one after another; the second reads the items after the first committed. Without the lock the second would read the old quantity, wait only at its `UPDATE` of the item row and then write its stale value (a lost update, BR-09); the mutation check removes `for update of l` and expects this. A delta that waited for the weekly close (step 1g, same lock) sees ARCHIVED (EvalPlanQual) → 409. A delta that waited for an item delete (step 1e-3, same lock) does not find the item → 404, not a 500. A group deleted while it waits → 404. A non-member's lock query returns no row and does not wait → 404. Two `PUT BOUGHT` at the same moment: the second sees BOUGHT → 200 without a write, the first buyer stays.
+  - Step 1e-2 mutation check (prompts/1e-2-report.md): without `for update of l` the request still waits, but only at its own `UPDATE`, after it has read stale items. Two deltas then give `2.00` instead of `3.00`; a delta during the close writes the stale `ACTIVE` back (a 500 on the one-ACTIVE-list index); a delta after an item or group delete is a 500 (`ObjectOptimisticLockingFailureException`, row count 0); a second `PUT BOUGHT` overwrites the first buyer. A repeated status emits no `update` at all (Hibernate's dirty check); the tests prove the absence of a write by an unchanged `xmin` of the item and list rows. Hibernate updates `week_lists` before `items`; under the list lock the order does not matter.
 
 ## ADR-008: Concurrency on items
-Status: Planned
+Status: Accepted for the quantity delta, the status `PUT` and `revision` (steps 1e-1 and 1e-2, commits 26fc5f8 and 1b2da80); the `version` check of the edit is Planned for step 1e-3
 
 - Editing an item's name, unit, category or note (FR-14) uses optimistic locking: the client sends `version`; a stale version returns 409.
 - Quantity changes are always deltas (the "+" and "−" buttons, and raising a duplicate), without a version, rejected with 400 if the result would be 0 or less or above the limit (BR-05, BR-09). Increases commute, so two people adding milk at the same moment both count. The edit (FR-14) has no quantity, so it never overwrites a delta (step 1e-2 review).
 - Atomicity of the delta (step 1e-2, 2026-12-09): the delta is applied under the list lock of ADR-007 (`for update of l`), and Hibernate writes the computed value. Every item change takes that lock, so changes of one list run one after another and each reads the items after the previous one committed. An `update ... set quantity = quantity + :delta` is not needed, and would bypass the aggregate (ADR-004).
 - `version` (step 1e-2, 2026-12-09) protects only the fields of FR-14 (name, unit, category, note): only the edit raises it. A delta or a status change does not, so a concurrent "+" never makes someone's rename fail with 409 (BR-14). Consequence for step 1e-3: not `@Version` (Hibernate would raise it on every update of the item); the edit compares `version` in `WeekList` under the list lock, which is enough because all item changes are serialized by that lock.
 - Marking bought / undo is an idempotent `PUT` of the target status without a version: the request states the result, not a toggle, so a repeated request does not flip it back.
-- Every item change raises `week_lists.revision` in the same transaction (ADR-010). Done for the add since step 1e-1 (commit 26fc5f8), under the list lock of ADR-007.
+- Every item change raises `week_lists.revision` in the same transaction (ADR-010). Done for the add since step 1e-1 (commit 26fc5f8) and for the delta and a real status change since step 1e-2 (commit 1b2da80), under the list lock of ADR-007; a repeated status raises nothing.
 - Why: a version check only where a stale view leads to a wrong decision.
 
 ## ADR-009: Duplicate detection

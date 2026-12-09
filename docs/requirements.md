@@ -104,7 +104,7 @@ duplicate (BR-06).
 |---|---|---|
 | FR-12 [MVP] | **View the active list**: items grouped by category, NEEDED before BOUGHT, each showing quantity, unit, note, who added it and, for BOUGHT, who bought it. | UB |
 | FR-13 [MVP] | **Add an item**: name, quantity, unit, category (default `OTHER`), optional note. If a duplicate exists (BR-06), the app shows the existing item and offers to raise its quantity or add a separate item. | UB |
-| FR-14 [MVP] | **Edit an item**: name, quantity, unit, category, note. Who may edit what: BR-07. A concurrent edit is detected (BR-14). | UB, PD |
+| FR-14 [MVP] | **Edit an item**: name, unit, category, note. The quantity is not part of the edit: it changes only by deltas (BR-09, ADR-008), so an edit never overwrites a concurrent "+". Who may edit what: BR-07. A concurrent edit is detected (BR-14). | UB, PD (quantity: step 1e-2 review) |
 | FR-15 [MVP] | **Mark an item bought**, or undo (IT-02, IT-03). | UB, PD |
 | FR-16 [MVP] | **Delete an item**. Who may delete: BR-07. | PD |
 | FR-17 [MVP] | **See changes by others** while the list screen is open, without a manual refresh (NFR-06). | UB |

@@ -42,6 +42,12 @@ Java 21, Spring Boot 4.2, PostgreSQL 18, Flyway (ADR-002). Root `CLAUDE.md` rule
 - A 304 is decided from the list row of `findActiveForCaller` alone and never touches `items` (the SQL log test in `ListETagTest` pins it).
 - `list/` checks membership in its own native SQL and imports nothing from `group/`. A 409 payload (`duplicate`) is a DTO passed in `ConflictException` members, never an entity.
 
+## Weekly close (ADR-011 "Close job")
+- `WeeklyCloseJob.run()` (`@Scheduled`, fixed delay one minute) reads the due groups without a lock; each group is closed by `WeekListCloser.close` in its own transaction (a separate bean: no self-invocation). A failing group is logged at ERROR and does not stop the run.
+- Lock order group → list: `GroupScheduleRepository.lockById` (literal `for update`, also reads the schedule), then `WeekListRepository.lockDue` (literal `for update of l`). Never the reverse, never `@Lock`. `list/` maps the schedule columns itself (`GroupSchedule`) and imports nothing from `group/`.
+- Flush after `archive` and before the insert of the new list: an `IDENTITY` insert runs at `persist` and would break `uq_week_lists_one_active_per_group`.
+- Scheduling is `reshima.scheduling.enabled` (`common/scheduling/SchedulingConfig`), off in tests via `src/test/resources/config/application.yml`. Tests set `ApiTest.CLOCK` and call `run()` (`ListApiTest.runCloseAt`); a run also closes other test classes' due lists, so assert only on your own groups. `ApiTest.CLOSE_PROBE` pauses a close after step 2 for lock tests.
+
 ## Database (ADR-003)
 - Flyway owns the schema: `src/main/resources/db/migration`. Never edit an applied migration; add `V<n>__<description>.sql`.
 - `ddl-auto: validate`, `open-in-view: false`. Enum-like columns are `varchar` + `CHECK`, mapped with `@Enumerated(EnumType.STRING)`.
@@ -50,5 +56,6 @@ Java 21, Spring Boot 4.2, PostgreSQL 18, Flyway (ADR-002). Root `CLAUDE.md` rule
 
 ## Build and run
 - Build and tests: `./mvnw -B verify` (Windows: `.\mvnw.cmd -B verify`). Tests need Docker running (Testcontainers, `postgres:18.7`).
+- Mockito runs as a Java agent from `pom.xml` (Surefire `argLine`, quoted path); keep `@{argLine}` and the empty `argLine` property.
 - Local database: copy `.env.example` to `.env` at the repository root, then `docker compose up -d`.
 - Run the app with `DB_PASSWORD` set (no default in `application.yml`).

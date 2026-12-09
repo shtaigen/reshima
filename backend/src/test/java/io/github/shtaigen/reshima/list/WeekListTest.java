@@ -296,4 +296,34 @@ class WeekListTest {
         assertThat(list.getItems()).hasSize(2);
         assertThat(list.getRevision()).isEqualTo(2);
     }
+
+    /** ADR-011 close step 3, LS-02, BR-11: ARCHIVED with {@code closed_at}; revision and items unchanged. */
+    @Test
+    void ls02_archive_statusAndClosedAt_revisionAndItemsUnchanged_br11() {
+        WeekList list = activeList();
+        Item milk = added(list, "milk", 1, T0);
+        Item bread = added(list, "bread", 2, T0);
+        list.setStatus(2, ItemStatus.BOUGHT, CALLER, "Mom", T0.plusSeconds(1));
+        long revision = list.getRevision();
+        Instant now = T0.plusSeconds(60);
+
+        list.archive(now);
+
+        assertThat(list.getStatus()).isEqualTo(ListStatus.ARCHIVED);
+        assertThat(list.getClosedAt()).isEqualTo(now);
+        assertThat(list.getRevision()).isEqualTo(revision);
+        assertThat(list.getItems()).containsExactly(milk, bread);
+        assertThat(milk.getStatus()).isEqualTo(ItemStatus.NEEDED);
+        assertThat(bread.getStatus()).isEqualTo(ItemStatus.BOUGHT);
+    }
+
+    /** ADR-011 close step 3: only an ACTIVE list is archived; the close's step 2 guarantees it. */
+    @Test
+    void adr011_archiveAnArchivedList_illegalState_nothingChanged() {
+        WeekList list = activeList();
+        archive(list);
+
+        assertThatThrownBy(() -> list.archive(T0.plusSeconds(60))).isInstanceOf(IllegalStateException.class);
+        assertThat(list.getClosedAt()).isEqualTo(T0);
+    }
 }

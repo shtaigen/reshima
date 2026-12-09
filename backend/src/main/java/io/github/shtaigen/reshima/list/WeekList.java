@@ -81,6 +81,19 @@ public class WeekList {
     }
 
     /**
+     * ADR-011 close step 3 (LS-02): {@code status = ARCHIVED}, {@code closed_at = now}. {@code revision} is not
+     * changed and the items stay as they are, NEEDED ones included (BR-11). Called only on the list locked by
+     * {@link WeekListRepository#lockDue}, which returns ACTIVE lists only, so a list that is not ACTIVE is a bug.
+     */
+    void archive(Instant now) {
+        if (status != ListStatus.ACTIVE) {
+            throw new IllegalStateException("Only an ACTIVE list can be archived");
+        }
+        status = ListStatus.ARCHIVED;
+        closedAt = now;
+    }
+
+    /**
      * FR-13, ADR-007 add step 2. In this order: the list is not ACTIVE → 409 {@code LIST_ARCHIVED} (BR-12);
      * without {@code onDuplicate}, a NEEDED item with the same normalized name → {@link DuplicateItemException}
      * with the first by {@code created_at, id} (BR-06); otherwise a new NEEDED item and {@code revision + 1}
@@ -221,6 +234,14 @@ public class WeekList {
 
     Long getId() {
         return id;
+    }
+
+    Long getGroupId() {
+        return groupId;
+    }
+
+    Instant getClosedAt() {
+        return closedAt;
     }
 
     ListStatus getStatus() {

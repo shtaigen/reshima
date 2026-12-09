@@ -15,5 +15,7 @@ spring:
       accept-float-as-int: false   # ADR-005: a float for an integer field is 400
 
 reshima:
+  scheduling:
+    enabled: true   # ADR-011: the weekly close job; tests turn it off (src/test/resources/config/application.yml)
   firebase:
     project-id: reshima-1   # ADR-006: issuer and audience derive from it

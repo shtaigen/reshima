@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -58,15 +59,21 @@ public abstract class DataApiTest extends ApiTest {
     protected DataSource dataSource;
 
     private ExecutorService pool;
+    private ExecutorService background;
 
     public record TestUser(String token, long id, String displayName) {
     }
 
     @AfterEach
     void stopPool() {
+        CLOSE_PROBE.reset();
         if (pool != null) {
             pool.shutdownNow();
             pool = null;
+        }
+        if (background != null) {
+            background.shutdownNow();
+            background = null;
         }
     }
 
@@ -155,13 +162,41 @@ public abstract class DataApiTest extends ApiTest {
 
     /** Polls until a session is blocked by the holder's backend; fails after {@link #WAIT_SECONDS}. */
     protected void awaitBlockedBy(LockHolder holder) throws InterruptedException {
+        awaitBlockedBy(holder.pid());
+    }
+
+    /**
+     * Polls until a session is blocked by the backend {@code pid} (a holder, or a weekly close paused by
+     * {@link ApiTest#CLOSE_PROBE}); fails after {@link #WAIT_SECONDS}.
+     */
+    protected void awaitBlockedBy(int pid) throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
         while (System.nanoTime() < deadline) {
-            if (count("select count(*) from pg_stat_activity where ? = any(pg_blocking_pids(pid))", holder.pid()) > 0) {
+            if (count("select count(*) from pg_stat_activity where ? = any(pg_blocking_pids(pid))", pid) > 0) {
                 return;
             }
             Thread.sleep(20);
         }
-        fail("No session was blocked by the holder within " + WAIT_SECONDS + " s");
+        fail("No session was blocked by backend " + pid + " within " + WAIT_SECONDS + " s");
+    }
+
+    /**
+     * Runs {@code task} (for example the weekly close) on a thread of its own, so it can wait for a lock or a
+     * probe while requests run through {@link #submit}.
+     */
+    protected <T> Future<T> runInBackground(Callable<T> task) {
+        if (background == null) {
+            background = Executors.newCachedThreadPool();
+        }
+        return background.submit(task);
+    }
+
+    /** The task's result, waiting at most {@link #WAIT_SECONDS}. */
+    protected static <T> T awaitResult(Future<T> task) throws Exception {
+        try {
+            return task.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        } catch (TimeoutException e) {
+            return fail("The task did not complete within " + WAIT_SECONDS + " s");
+        }
     }
 }

@@ -1,5 +1,7 @@
 package io.github.shtaigen.reshima.list;
 
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -7,7 +9,8 @@ import org.springframework.data.repository.query.Param;
 
 /**
  * Week list queries. Every read of a list joins the caller's membership in the SQL itself (BR-01, ADR-007):
- * native SQL on {@code memberships}, so {@code list/} does not depend on {@code group/} (ADR-004).
+ * native SQL on {@code memberships}, so {@code list/} does not depend on {@code group/} (ADR-004). The weekly
+ * close job (ADR-011) has no caller: its two queries are the only ones without membership.
  */
 public interface WeekListRepository extends JpaRepository<WeekList, Long> {
 
@@ -39,6 +42,31 @@ public interface WeekListRepository extends JpaRepository<WeekList, Long> {
     @Query(value = "select m.role from memberships m where m.group_id = :groupId and m.user_id = :caller",
             nativeQuery = true)
     Optional<String> findCallerRole(@Param("groupId") long groupId, @Param("caller") long caller);
+
+    /**
+     * Close job candidates (ADR-011): the groups whose ACTIVE list is due, without a lock (index
+     * {@code ix_week_lists_active_closes_at}). Each group is then closed in its own transaction, which locks and
+     * checks again ({@link #lockDue}).
+     */
+    @Query(value = """
+            select l.group_id from week_lists l
+            where l.status = 'ACTIVE' and l.closes_at <= :now
+            order by l.closes_at, l.id
+            """, nativeQuery = true)
+    List<Long> findDueGroupIds(@Param("now") Instant now);
+
+    /**
+     * Close step 2 (ADR-011): locks the group's ACTIVE list if it is due, with the same literal row lock as
+     * {@link #lockForCaller} (ADR-007, ADR-008). After a wait PostgreSQL rechecks the condition on the latest
+     * version of the row (EvalPlanQual): a list archived meanwhile, or one not due, gives no row. This is the
+     * idempotency check.
+     */
+    @Query(value = """
+            select l.* from week_lists l
+            where l.group_id = :groupId and l.status = 'ACTIVE' and l.closes_at <= :now
+            for update of l
+            """, nativeQuery = true)
+    Optional<WeekList> lockDue(@Param("groupId") long groupId, @Param("now") Instant now);
 
     /** View (ADR-007): the group's ACTIVE list, joined with the caller's membership; empty means 404. */
     @Query(value = """

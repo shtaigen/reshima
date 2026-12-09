@@ -1,0 +1,6 @@
+# Test overrides, layered on the main application.yml: classpath:/config/ is a default location that
+# overrides classpath:/ (Spring Boot ConfigDataEnvironment). A second application.yml at the classpath root
+# would replace the main one instead.
+reshima:
+  scheduling:
+    enabled: false   # ADR-011: tests call WeeklyCloseJob.run() directly; no background run with the test clock

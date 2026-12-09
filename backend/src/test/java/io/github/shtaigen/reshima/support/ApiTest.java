@@ -3,6 +3,7 @@ package io.github.shtaigen.reshima.support;
 import com.nimbusds.jose.util.ResourceRetriever;
 import io.github.shtaigen.reshima.TestcontainersConfiguration;
 import io.github.shtaigen.reshima.group.InviteCodeGenerator;
+import io.github.shtaigen.reshima.list.CloseProbe;
 import java.time.Clock;
 import java.time.Instant;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,8 +21,10 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
  * The {@code JwtDecoder} is the production bean (production factory, URL and property); only the
  * {@code firebaseJwksRetriever} it fetches with is replaced by {@link FakeJwksRetriever}, so no test
  * uses the network. The application {@code clock} is replaced by {@link #CLOCK}, which every test starts
- * at {@link #DEFAULT_NOW}, and the {@code inviteCodeGenerator} by {@link #CODES}, emptied before each
- * test. All subclasses share one cached context, one fake, one clock and one code generator.
+ * at {@link #DEFAULT_NOW}, the {@code inviteCodeGenerator} by {@link #CODES}, emptied before each test, and
+ * the weekly close's {@code closeProbe} by {@link #CLOSE_PROBE}, disarmed before each test. All subclasses
+ * share one cached context, one fake, one clock, one code generator and one probe. Scheduling is off in
+ * tests ({@code config/application.yml}); the weekly close runs only when a test calls it.
  *
  * <p>Token checks do not use the application clock (ADR-006), and {@link TestJwt} uses real time, so
  * setting {@link #CLOCK} never affects authentication.
@@ -49,6 +52,12 @@ public abstract class ApiTest {
     @TestBean(name = "inviteCodeGenerator", methodName = "testInviteCodes")
     InviteCodeGenerator inviteCodeGenerator;
 
+    /** The weekly close stops here when armed (ADR-011 races); otherwise it does nothing, as in production. */
+    public static final PausingCloseProbe CLOSE_PROBE = new PausingCloseProbe();
+
+    @TestBean(name = "closeProbe", methodName = "testCloseProbe")
+    CloseProbe closeProbe;
+
     @Autowired
     protected MockMvc mvc;
 
@@ -64,10 +73,15 @@ public abstract class ApiTest {
         return CODES;
     }
 
+    static CloseProbe testCloseProbe() {
+        return CLOSE_PROBE;
+    }
+
     @BeforeEach
     void resetClockAndCodes() {
         CLOCK.set(DEFAULT_NOW);
         CODES.reset();
+        CLOSE_PROBE.reset();
     }
 
     protected static <T extends MockHttpServletRequestBuilder> T bearer(T request, String token) {

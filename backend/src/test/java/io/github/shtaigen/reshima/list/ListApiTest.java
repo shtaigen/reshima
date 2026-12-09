@@ -16,13 +16,14 @@ import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /**
- * Helpers for the lists and items API tests (ADR-007). Items and archived lists are written directly in SQL
- * (there is no close job yet), respecting the V1 checks.
+ * Helpers for the lists and items API tests (ADR-007). Items and archived lists can be written directly in SQL,
+ * respecting the V1 checks; the weekly close job's own tests run the real job ({@link #runCloseAt}).
  */
 abstract class ListApiTest extends DataApiTest {
 
@@ -227,6 +228,32 @@ abstract class ListApiTest extends DataApiTest {
                 values (?, 'ACTIVE', ?, ?, 0) returning id
                 """, Long.class, groupId, Timestamp.from(closedAt), Timestamp.from(closedAt.plusSeconds(7 * 86400)));
         return id == null ? 0 : id;
+    }
+
+    // --- the weekly close job (ADR-011) ---
+
+    @Autowired
+    WeeklyCloseJob closeJob;
+
+    /**
+     * One run of the weekly close at {@code now}: the clock is set, then {@link WeeklyCloseJob#run()} is called
+     * on this thread (scheduling is off in tests). The run also closes due lists left by other test classes.
+     */
+    void runCloseAt(Instant now) {
+        CLOCK.set(now);
+        closeJob.run();
+    }
+
+    Map<String, Object> listRow(long listId) {
+        return jdbc.queryForMap("select * from week_lists where id = ?", listId);
+    }
+
+    Instant closesAt(long listId) {
+        return instant("select closes_at from week_lists where id = ?", listId);
+    }
+
+    String listStatus(long listId) {
+        return jdbc.queryForObject("select status from week_lists where id = ?", String.class, listId);
     }
 
     long revision(long listId) {

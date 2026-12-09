@@ -2,6 +2,7 @@ package io.github.shtaigen.reshima.list;
 
 import io.github.shtaigen.reshima.common.error.ConflictCode;
 import io.github.shtaigen.reshima.common.error.ConflictException;
+import io.github.shtaigen.reshima.common.error.ForbiddenException;
 import io.github.shtaigen.reshima.common.error.InvalidFieldException;
 import io.github.shtaigen.reshima.common.error.NotFoundException;
 import jakarta.persistence.CascadeType;
@@ -24,9 +25,9 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Row of {@code week_lists} (V1) and the aggregate root for its items (ADR-004): every item change goes
- * through it, so BR-05 (delta results), BR-06 and BR-12 live here and are plain unit tests. The items are a
- * lazy one-to-many; a change loads the list with the lock of ADR-007 first, so the items are read after the
- * lock.
+ * through it, so BR-05 (delta results), BR-06, BR-07, BR-12 and BR-14 live here and are plain unit tests.
+ * The items are a lazy one-to-many; a change loads the list with the lock of ADR-007 first, so the items are
+ * read after the lock.
  */
 @Entity
 @Table(name = "week_lists")
@@ -59,7 +60,11 @@ public class WeekList {
     @Column(name = "revision", nullable = false)
     private long revision;
 
-    @OneToMany(mappedBy = "list", cascade = CascadeType.PERSIST)
+    /**
+     * {@code orphanRemoval}: an item removed from this collection ({@link #deleteItem}) is deleted at flush, in
+     * the same transaction and under the list lock (Hibernate's orphan delete on {@code PERSIST_ON_FLUSH}).
+     */
+    @OneToMany(mappedBy = "list", cascade = CascadeType.PERSIST, orphanRemoval = true)
     private List<Item> items = new ArrayList<>();
 
     protected WeekList() {
@@ -141,6 +146,59 @@ public class WeekList {
             item.markNeeded(now);
         }
         revision++;
+        return item;
+    }
+
+    /**
+     * FR-14 edit, ADR-007 edit step 3. In this order: the item among this list's items, else 404; neither its
+     * author nor an ADMIN → 403 (BR-07); the list is not ACTIVE → 409 {@code LIST_ARCHIVED} (BR-12);
+     * {@code version} is not the item's → 409 {@code STALE_VERSION} (BR-14); the same stored values → the item
+     * unchanged, nothing set, so nothing is written; otherwise the four fields, {@code version + 1},
+     * {@code updated_at} and {@code revision + 1} (ADR-008). BR-06 is not applied. The caller's role is read by
+     * the service after the list lock and passed in as {@code callerIsAdmin}.
+     */
+    Item editItem(long itemId, ItemEdit values, long version, long callerId, boolean callerIsAdmin, Instant now) {
+        Item item = findItemFor(itemId, callerId, callerIsAdmin);
+        if (status != ListStatus.ACTIVE) {
+            throw new ConflictException(ConflictCode.LIST_ARCHIVED);
+        }
+        if (version != item.getVersion()) {
+            throw new ConflictException(ConflictCode.STALE_VERSION);
+        }
+        if (item.hasEditableValues(values)) {
+            return item;
+        }
+        item.edit(values, now);
+        revision++;
+        return item;
+    }
+
+    /**
+     * FR-16 delete (IT-04), ADR-007 delete step 3. In this order: the item among this list's items, else 404;
+     * neither its author nor an ADMIN → 403 (BR-07); the list is not ACTIVE → 409 {@code LIST_ARCHIVED}
+     * (BR-12); otherwise the item leaves the collection (deleted as an orphan at flush) and
+     * {@code revision + 1} (ADR-008). No version (BR-14 covers the edit only).
+     */
+    void deleteItem(long itemId, long callerId, boolean callerIsAdmin) {
+        Item item = findItemFor(itemId, callerId, callerIsAdmin);
+        if (status != ListStatus.ACTIVE) {
+            throw new ConflictException(ConflictCode.LIST_ARCHIVED);
+        }
+        items.remove(item);
+        revision++;
+    }
+
+    /**
+     * The item (404 if absent), then BR-07: its author ({@code added_by = caller}) or an ADMIN, else 403. An
+     * item whose author was deleted ({@code added_by} null) is an ADMIN's only.
+     */
+    private Item findItemFor(long itemId, long callerId, boolean callerIsAdmin) {
+        Item item = findItem(itemId);
+        Long author = item.getAddedBy();
+        boolean isAuthor = author != null && author == callerId;
+        if (!isAuthor && !callerIsAdmin) {
+            throw new ForbiddenException();
+        }
         return item;
     }
 

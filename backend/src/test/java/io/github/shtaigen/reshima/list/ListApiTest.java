@@ -1,5 +1,6 @@
 package io.github.shtaigen.reshima.list;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -27,6 +28,13 @@ abstract class ListApiTest extends DataApiTest {
 
     static final String LIST_ARCHIVED = """
             {"title":"Conflict","status":409,"detail":"This week's list is closed.","code":"LIST_ARCHIVED"}""";
+
+    static final String STALE_VERSION = """
+            {"title":"Conflict","status":409,"detail":"The item has changed since it was loaded.",\
+            "code":"STALE_VERSION"}""";
+
+    static final String METHOD_NOT_ALLOWED = """
+            {"title":"Method Not Allowed","status":405,"detail":"Method not allowed."}""";
 
     /** The 409 {@code DUPLICATE} body with {@code duplicate} = the item as the list returns it. */
     static String duplicateBody(String itemJson) {
@@ -118,6 +126,62 @@ abstract class ListApiTest extends DataApiTest {
         return setStatus(o.user(), o.group(), o.list(), itemId, jsonBody);
     }
 
+    /** Adds an item through the API as {@code user} (201), so {@code added_by} = that user; returns its id. */
+    long addedItemBy(TestUser user, long groupId, long listId, String name) throws Exception {
+        String body = addItem(user, groupId, listId, nameJson(name)).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        return ((Number) JsonPath.read(body, "$.id")).longValue();
+    }
+
+    MockHttpServletRequestBuilder editRequest(TestUser user, long groupId, long listId, long itemId,
+                                              String jsonBody) {
+        return bearer(put(itemPath(groupId, listId, itemId)), user.token())
+                .contentType(MediaType.APPLICATION_JSON).content(jsonBody);
+    }
+
+    ResultActions edit(TestUser user, long groupId, long listId, long itemId, String jsonBody) throws Exception {
+        return mvc.perform(editRequest(user, groupId, listId, itemId, jsonBody));
+    }
+
+    ResultActions edit(Owner o, long itemId, String jsonBody) throws Exception {
+        return edit(o.user(), o.group(), o.list(), itemId, jsonBody);
+    }
+
+    MockHttpServletRequestBuilder deleteRequest(TestUser user, long groupId, long listId, long itemId) {
+        return bearer(delete(itemPath(groupId, listId, itemId)), user.token());
+    }
+
+    ResultActions deleteItem(TestUser user, long groupId, long listId, long itemId) throws Exception {
+        return mvc.perform(deleteRequest(user, groupId, listId, itemId));
+    }
+
+    ResultActions deleteItem(Owner o, long itemId) throws Exception {
+        return deleteItem(o.user(), o.group(), o.list(), itemId);
+    }
+
+    /**
+     * The edit body as a mutable map in field order; a null value is written as JSON {@code null}, and a field
+     * removed from the map is missing. {@code version} may be any JSON value ({@code 1.5}, {@code "1"}, ...).
+     */
+    static Map<String, Object> editFields(String name, String unit, String category, String note, Object version) {
+        Map<String, Object> fields = new LinkedHashMap<>();
+        fields.put("name", name);
+        fields.put("unit", unit);
+        fields.put("category", category);
+        fields.put("note", note);
+        fields.put("version", version);
+        return fields;
+    }
+
+    static String editJson(String name, String unit, String category, String note, Object version) {
+        return json(editFields(name, unit, category, note, version));
+    }
+
+    /** The edit body with the values an added {@code name} has by default (PCS, OTHER, no note). */
+    static String sameValuesJson(String name, long version) {
+        return editJson(name, "PCS", "OTHER", null, version);
+    }
+
     static String itemPath(long groupId, long listId, long itemId) {
         return "/api/groups/" + groupId + "/lists/" + listId + "/items/" + itemId;
     }
@@ -194,6 +258,15 @@ abstract class ListApiTest extends DataApiTest {
             default -> throw new IllegalArgumentException(table);
         };
         return jdbc.queryForObject(sql, String.class, id);
+    }
+
+    long version(long itemId) {
+        Long version = jdbc.queryForObject("select version from items where id = ?", Long.class, itemId);
+        return version == null ? -1 : version;
+    }
+
+    Map<String, Object> itemRow(long itemId) {
+        return jdbc.queryForMap("select * from items where id = ?", itemId);
     }
 
     BigDecimal quantity(long itemId) {

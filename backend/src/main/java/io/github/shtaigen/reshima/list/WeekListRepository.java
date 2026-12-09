@@ -28,6 +28,18 @@ public interface WeekListRepository extends JpaRepository<WeekList, Long> {
     Optional<WeekList> lockForCaller(@Param("listId") long listId, @Param("groupId") long groupId,
                                      @Param("caller") long caller);
 
+    /**
+     * Edit and delete step 2 (ADR-007): the caller's role read again in a new statement, after
+     * {@link #lockForCaller}. Under Read Committed the locking statement rechecks only the locked row {@code l}
+     * at its latest version (EvalPlanQual) and keeps the joined {@code memberships} row as of its own start, so a
+     * demotion or removal committed while it waited is seen only here. Native, so the persistence context cannot
+     * answer it; the role as stored ({@code ADMIN} or {@code MEMBER}, V1 {@code ck_memberships_role}), as a
+     * string because {@code list/} does not depend on {@code group/} (ADR-004). Empty means 404.
+     */
+    @Query(value = "select m.role from memberships m where m.group_id = :groupId and m.user_id = :caller",
+            nativeQuery = true)
+    Optional<String> findCallerRole(@Param("groupId") long groupId, @Param("caller") long caller);
+
     /** View (ADR-007): the group's ACTIVE list, joined with the caller's membership; empty means 404. */
     @Query(value = """
             select l.* from week_lists l

@@ -14,9 +14,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The active list, item add, quantity delta and status (ADR-007; FR-12, FR-13, FR-15; BR-01, BR-04..BR-07,
- * BR-09, BR-12, BR-13). Every item change goes through {@link WeekList} under the list lock. Item names,
- * notes, deltas and statuses are never logged and never put into an exception (NFR-02).
+ * The active list, item add, quantity delta, status, edit and delete (ADR-007; FR-12..FR-16; BR-01,
+ * BR-04..BR-07, BR-09, BR-12..BR-14). Every item change goes through {@link WeekList} under the list lock. Item
+ * names, notes, deltas, statuses and versions are never logged and never put into an exception (NFR-02).
  */
 @Service
 public class ListService {
@@ -25,6 +25,9 @@ public class ListService {
     static final BigDecimal DEFAULT_QUANTITY = BigDecimal.ONE;
     static final Unit DEFAULT_UNIT = Unit.PCS;
     static final Category DEFAULT_CATEGORY = Category.OTHER;
+
+    /** The stored ADMIN role (V1 {@code ck_memberships_role}); {@code list/} does not import {@code group/}. */
+    static final String ADMIN_ROLE = "ADMIN";
 
     private final WeekListRepository weekLists;
     private final Clock clock;
@@ -99,6 +102,48 @@ public class ListService {
         WeekList list = weekLists.lockForCaller(listId, groupId, caller.id())      // step 1
                 .orElseThrow(NotFoundException::new);
         return ItemResponse.from(list.setStatus(itemId, status, caller.id(), caller.displayName(), now())); // step 2
+    }
+
+    /**
+     * FR-14 edit in one transaction (ADR-007 edit and delete): the {@code name} and {@code note} checks before
+     * any query (400); step 1, the list locked through the caller's membership (404); step 2, the caller's role
+     * read again (404); step 3, {@link WeekList#editItem} (404 item, 403, 409 {@code LIST_ARCHIVED}, 409
+     * {@code STALE_VERSION}, the same values without a write, or the change). {@code unit}, {@code category}
+     * and {@code version} are non-null (checked by the controller).
+     */
+    @Transactional
+    public ItemResponse editItem(CurrentUser caller, long groupId, long listId, long itemId, Unit unit,
+                                 Category category, long version, EditItemRequest request) {
+        ItemEdit values = ItemInput.validateEdit(request.name(), unit, category, request.note());
+        WeekList list = weekLists.lockForCaller(listId, groupId, caller.id())      // step 1
+                .orElseThrow(NotFoundException::new);
+        boolean admin = isAdmin(groupId, caller);                                   // step 2
+        Item item = list.editItem(itemId, values, version, caller.id(), admin, now()); // step 3
+        weekLists.flush(); // writes the item and the revision
+        return ItemResponse.from(item);
+    }
+
+    /**
+     * FR-16 delete in one transaction (ADR-007 edit and delete): step 1, the list locked through the caller's
+     * membership (404); step 2, the caller's role read again (404); step 3, {@link WeekList#deleteItem} (404
+     * item, 403, 409 {@code LIST_ARCHIVED}, or the item deleted and {@code revision + 1}).
+     */
+    @Transactional
+    public void deleteItem(CurrentUser caller, long groupId, long listId, long itemId) {
+        WeekList list = weekLists.lockForCaller(listId, groupId, caller.id())      // step 1
+                .orElseThrow(NotFoundException::new);
+        boolean admin = isAdmin(groupId, caller);                                   // step 2
+        list.deleteItem(itemId, caller.id(), admin);                                // step 3
+        weekLists.flush(); // deletes the orphan and writes the revision
+    }
+
+    /**
+     * Step 2 of edit and delete: the role in a new statement after the lock, always, also for the author
+     * (ADR-007). Never the role of the locking statement or of a read before it. No row → 404.
+     */
+    private boolean isAdmin(long groupId, CurrentUser caller) {
+        String role = weekLists.findCallerRole(groupId, caller.id()).orElseThrow(NotFoundException::new);
+        return ADMIN_ROLE.equals(role);
     }
 
     private Instant now() {

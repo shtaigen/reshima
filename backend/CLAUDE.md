@@ -34,6 +34,9 @@ Java 21, Spring Boot 4.2, PostgreSQL 18, Flyway (ADR-002). Root `CLAUDE.md` rule
 - Name normalization only in `ItemName.normalize` (BR-13). Field validation in `ItemInput`, before any query; defaults in `ListService`.
 - Every item change (add, delta, status, and later edit and delete) is a `WeekList` method called after `lockForCaller`; never an item loaded by id or an `update ... set quantity = quantity + ?` (ADR-004, ADR-007, ADR-008).
 - `items.version` is raised only by the FR-14 edit, compared in `WeekList`; never `@Version` (ADR-008).
+- BR-07 (author or ADMIN) lives in `WeekList.editItem`/`deleteItem`; the service passes the caller's id and whether the role is ADMIN. That role comes from `WeekListRepository.findCallerRole`, a new statement after `lockForCaller`; never from the locking statement or a read before it (ADR-007 edit and delete).
+- No group lock for item changes: a role change takes only the group lock, an item change only the list lock (ADR-007).
+- An item is deleted by `WeekList.deleteItem` (orphan removal on `items`), never by `deleteById` or SQL.
 - `list/` checks membership in its own native SQL and imports nothing from `group/`. A 409 payload (`duplicate`) is a DTO passed in `ConflictException` members, never an entity.
 
 ## Database (ADR-003)

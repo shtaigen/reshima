@@ -9,6 +9,7 @@ import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.Arrays;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.skyscreamer.jsonassert.JSONAssert;
@@ -129,17 +130,24 @@ class AddItemTest extends ListApiTest {
         assertThat(itemCount(o.list())).isEqualTo(1);
     }
 
-    /** ADR-007: no GET of one item yet; GET on the Location is the ordinary 404 until step 1e-3. */
+    /**
+     * ADR-007: there is no GET of one item. Since step 1e-3 the edit (PUT) and the delete (DELETE) map the
+     * Location's path, so GET on it is 405 with the Problem Details body and {@code Allow} naming both.
+     */
     @Test
-    void adr007_getOnTheLocation_404() throws Exception {
+    void adr007_getOnTheLocation_405() throws Exception {
         Owner o = owner("Mom");
         String location = addItem(o, nameJson("Bread")).andExpect(status().isCreated()).andReturn()
                 .getResponse().getHeader("Location");
 
         MvcResult result = mvc.perform(bearer(get(location), o.user().token()))
-                .andExpect(status().isNotFound()).andReturn();
+                .andExpect(status().isMethodNotAllowed()).andReturn();
 
-        JSONAssert.assertEquals(NOT_FOUND, body(result), true);
+        assertThat(result.getResponse().getContentType()).isEqualTo("application/problem+json");
+        JSONAssert.assertEquals(METHOD_NOT_ALLOWED, body(result), true);
+        assertThat(Arrays.stream(result.getResponse().getHeader("Allow").split(",")).map(String::strip))
+                .containsExactlyInAnyOrder("PUT", "DELETE");
+        assertThat(itemCount(o.list())).isEqualTo(1);
     }
 
     /** The item appears in the active list exactly as the 201 returned it. */

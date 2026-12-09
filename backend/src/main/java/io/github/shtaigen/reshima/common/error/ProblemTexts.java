@@ -27,6 +27,8 @@ public final class ProblemTexts {
     public static final String DUPLICATE = "An item with this name is already on the list.";
     /** 409 {@code LIST_ARCHIVED} (BR-12, ADR-005). */
     public static final String LIST_ARCHIVED = "This week's list is closed.";
+    /** 409 {@code STALE_VERSION} (BR-14, ADR-005). */
+    public static final String STALE_VERSION = "The item has changed since it was loaded.";
 
     private static final Map<Integer, String> BY_STATUS = Map.of(
             HttpStatus.BAD_REQUEST.value(), BAD_REQUEST,
@@ -51,6 +53,7 @@ public final class ProblemTexts {
             case LAST_ADMIN -> LAST_ADMIN;
             case DUPLICATE -> DUPLICATE;
             case LIST_ARCHIVED -> LIST_ARCHIVED;
+            case STALE_VERSION -> STALE_VERSION;
         };
     }
 }

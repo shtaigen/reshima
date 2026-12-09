@@ -61,16 +61,7 @@ final class ItemInput {
 
     static NewItem validate(@Nullable String rawName, BigDecimal quantity, Unit unit, Category category,
                             @Nullable String rawNote) {
-        String name = rawName == null ? "" : rawName.strip();
-        if (name.isEmpty()) {
-            throw invalid("name", BLANK);
-        }
-        if (codePoints(name) > NAME_MAX_CODE_POINTS) {
-            throw invalid("name", NAME_TOO_LONG);
-        }
-        if (name.indexOf('\0') >= 0) {
-            throw invalid("name", NUL);
-        }
+        String name = validName(rawName);
 
         if (quantity.signum() <= 0) {
             throw invalid("quantity", NOT_POSITIVE);
@@ -83,6 +74,41 @@ final class ItemInput {
             throw invalid("quantity", TOO_MANY_DECIMALS);
         }
 
+        String note = validNote(rawNote);
+
+        // Exact after the checks above; the value is then as numeric(6,2) stores it (ADR-007).
+        BigDecimal stored = quantity.setScale(QUANTITY_SCALE, RoundingMode.UNNECESSARY);
+        return new NewItem(name, ItemName.normalize(name), stored, unit, category, note);
+    }
+
+    /**
+     * FR-14 edit (ADR-007): the add's checks of {@code name} and then {@code note}, before any database query;
+     * {@code name_normalized} recomputed (BR-13). {@code unit} and {@code category} are required and checked
+     * for null by the controller.
+     */
+    static ItemEdit validateEdit(@Nullable String rawName, Unit unit, Category category, @Nullable String rawNote) {
+        String name = validName(rawName);
+        String note = validNote(rawNote);
+        return new ItemEdit(name, ItemName.normalize(name), unit, category, note);
+    }
+
+    /** BR-04 name: stripped; blank (also missing or null), more than 100 code points, NUL → 400. */
+    private static String validName(@Nullable String rawName) {
+        String name = rawName == null ? "" : rawName.strip();
+        if (name.isEmpty()) {
+            throw invalid("name", BLANK);
+        }
+        if (codePoints(name) > NAME_MAX_CODE_POINTS) {
+            throw invalid("name", NAME_TOO_LONG);
+        }
+        if (name.indexOf('\0') >= 0) {
+            throw invalid("name", NUL);
+        }
+        return name;
+    }
+
+    /** BR-04 note: stripped, null when empty; more than 200 code points, NUL → 400. */
+    private static @Nullable String validNote(@Nullable String rawNote) {
         String note = rawNote == null ? null : rawNote.strip();
         if (note != null && note.isEmpty()) {
             note = null;
@@ -93,10 +119,7 @@ final class ItemInput {
         if (note != null && note.indexOf('\0') >= 0) {
             throw invalid("note", NUL);
         }
-
-        // Exact after the checks above; the value is then as numeric(6,2) stores it (ADR-007).
-        BigDecimal stored = quantity.setScale(QUANTITY_SCALE, RoundingMode.UNNECESSARY);
-        return new NewItem(name, ItemName.normalize(name), stored, unit, category, note);
+        return note;
     }
 
     private static int codePoints(String s) {

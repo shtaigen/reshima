@@ -22,6 +22,10 @@ class ListApiDocsTest extends ListApiTest {
                 "200", "400", "401", "404", "409");
         assertResponses(docs, "/api/groups/{groupId}/lists/{listId}/items/{itemId}/status", "put",
                 "200", "400", "401", "404", "409");
+        assertResponses(docs, "/api/groups/{groupId}/lists/{listId}/items/{itemId}", "put",
+                "200", "400", "401", "403", "404", "409");
+        assertResponses(docs, "/api/groups/{groupId}/lists/{listId}/items/{itemId}", "delete",
+                "204", "400", "401", "403", "404", "409");
     }
 
     private static void assertResponses(String docs, String path, String method, String... codes) {

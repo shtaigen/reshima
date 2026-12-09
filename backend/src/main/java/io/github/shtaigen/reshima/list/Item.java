@@ -13,14 +13,15 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Row of {@code items} (V1). Part of the {@link WeekList} aggregate (ADR-004): created only by
  * {@link WeekList#addItem} and changed only through {@link WeekList}'s methods, under the list lock
  * (ADR-007). Users are ids, not associations; their names are copied (BR-08). {@code version} is a plain
- * column, never {@code @Version}: only the edit of FR-14 raises it (ADR-008, step 1e-3), so a delta or a
- * status change leaves it unchanged.
+ * column, never {@code @Version}: only the edit of FR-14 raises it (ADR-008), so a delta or a status change
+ * leaves it unchanged. Deleted as an orphan when {@link WeekList#deleteItem} removes it from the list's items.
  */
 @Entity
 @Table(name = "items")
@@ -123,6 +124,31 @@ class Item {
         this.boughtByName = null;
         this.boughtAt = null;
         this.updatedAt = now;
+    }
+
+    /**
+     * FR-14 same-values check (ADR-007): the four editable fields equal the stored ones. The name is compared
+     * exactly (already stripped), so a change of case or of niqqud is a change; the note is null for none.
+     */
+    boolean hasEditableValues(ItemEdit values) {
+        return name.equals(values.name())
+                && unit == values.unit()
+                && category == values.category()
+                && Objects.equals(note, values.note());
+    }
+
+    /**
+     * FR-14 edit, already checked by {@link WeekList#editItem}: the four fields and the normalized name,
+     * {@code updated_at} and {@code version + 1} (ADR-008). Quantity, status and {@code bought_*} stay.
+     */
+    void edit(ItemEdit values, Instant now) {
+        this.name = values.name();
+        this.nameNormalized = values.nameNormalized();
+        this.unit = values.unit();
+        this.category = values.category();
+        this.note = values.note();
+        this.updatedAt = now;
+        this.version++;
     }
 
     Long getId() {

@@ -10,5 +10,7 @@ public enum ConflictCode {
     /** BR-06: a NEEDED item with the same normalized name; the 409 carries it in {@code duplicate}. */
     DUPLICATE,
     /** BR-12: the list is ARCHIVED and read-only. Checked before {@link #DUPLICATE}. */
-    LIST_ARCHIVED
+    LIST_ARCHIVED,
+    /** BR-14: the edit's {@code version} is not the item's current one. Checked after {@link #LIST_ARCHIVED}. */
+    STALE_VERSION
 }

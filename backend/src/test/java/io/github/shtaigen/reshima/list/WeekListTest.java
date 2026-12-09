@@ -5,12 +5,19 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.shtaigen.reshima.common.error.ConflictCode;
 import io.github.shtaigen.reshima.common.error.ConflictException;
+import io.github.shtaigen.reshima.common.error.InvalidFieldException;
+import io.github.shtaigen.reshima.common.error.NotFoundException;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Arrays;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
-/** {@link WeekList#addItem} as plain unit tests (ADR-004): BR-12, BR-06 and the revision (ADR-008). */
+/**
+ * {@link WeekList#addItem}, {@link WeekList#changeQuantity} and {@link WeekList#setStatus} as plain unit
+ * tests (ADR-004): BR-12, BR-06, BR-05 results, IT-02/IT-03 and the revision (ADR-008).
+ */
 class WeekListTest {
 
     static final Instant T0 = Instant.parse("2026-12-08T10:00:00Z");
@@ -120,6 +127,162 @@ class WeekListTest {
 
         assertThat(list.getItems()).containsExactly(item);
         assertThat(list.getRevision()).isEqualTo(1);
+    }
+
+    // --- quantity delta and status (step 1e-2) ---
+
+    static final Instant T1 = T0.plusSeconds(60);
+    static final long BUYER = 9;
+
+    static BigDecimal dec(String value) {
+        return new BigDecimal(value);
+    }
+
+    static void assertConflict(Runnable change, ConflictCode code) {
+        assertThatThrownBy(change::run).isInstanceOfSatisfying(ConflictException.class,
+                e -> assertThat(e.code()).isEqualTo(code));
+    }
+
+    static void assertInvalidDelta(Runnable change, String message) {
+        assertThatThrownBy(change::run).isInstanceOfSatisfying(InvalidFieldException.class, e -> {
+            assertThat(e.field()).isEqualTo("delta");
+            assertThat(e.fixedMessage()).isEqualTo(message);
+        });
+    }
+
+    /** Every field of the item and the list's revision, for "nothing changed". */
+    static List<Object> snapshot(WeekList list, Item item) {
+        return Arrays.asList(item.getQuantity(), item.getStatus(), item.getBoughtBy(), item.getBoughtByName(),
+                item.getBoughtAt(), item.getUpdatedAt(), item.getVersion(), list.getRevision());
+    }
+
+    @Test
+    void br09_delta_newQuantityUpdatedAtRevisionPlusOne_versionUnchanged() {
+        WeekList list = activeList();
+        Item item = added(list, "milk", 1, T0);
+
+        Item changed = list.changeQuantity(1, dec("0.25"), T1);
+
+        assertThat(changed).isSameAs(item);
+        assertThat(item.getQuantity()).isEqualTo(dec("1.25"));
+        assertThat(item.getUpdatedAt()).isEqualTo(T1);
+        assertThat(item.getCreatedAt()).isEqualTo(T0);
+        assertThat(item.getVersion()).isZero();
+        assertThat(item.getStatus()).isEqualTo(ItemStatus.NEEDED);
+        assertThat(list.getRevision()).isEqualTo(2);
+    }
+
+    /** BR-05: the result must stay in (0, 9999]; the boundaries are valid, nothing changes when it fails. */
+    @Test
+    void br05_deltaResultOutOfRange_400OnDelta_nothingChanged_boundariesValid() {
+        WeekList list = activeList();
+        Item item = added(list, "milk", 1, T0);
+        List<Object> before = snapshot(list, item);
+
+        assertInvalidDelta(() -> list.changeQuantity(1, dec("-1.00"), T1), ItemInput.RESULT_NOT_POSITIVE);
+        assertInvalidDelta(() -> list.changeQuantity(1, dec("-2.00"), T1), ItemInput.RESULT_NOT_POSITIVE);
+        assertInvalidDelta(() -> list.changeQuantity(1, dec("9998.01"), T1), ItemInput.RESULT_TOO_LARGE);
+        assertThat(snapshot(list, item)).isEqualTo(before);
+
+        list.changeQuantity(1, dec("-0.99"), T1);
+        assertThat(item.getQuantity()).isEqualTo(dec("0.01"));
+        list.changeQuantity(1, dec("9998.99"), T1);
+        assertThat(item.getQuantity()).isEqualTo(dec("9999.00"));
+    }
+
+    @Test
+    void br01_missingItem_notFound_nothingChanged() {
+        WeekList list = activeList();
+        Item item = added(list, "milk", 1, T0);
+        List<Object> before = snapshot(list, item);
+
+        assertThatThrownBy(() -> list.changeQuantity(2, dec("1.00"), T1)).isInstanceOf(NotFoundException.class);
+        assertThatThrownBy(() -> list.setStatus(2, ItemStatus.BOUGHT, BUYER, "Dad", T1))
+                .isInstanceOf(NotFoundException.class);
+        assertThat(snapshot(list, item)).isEqualTo(before);
+    }
+
+    /** ADR-007 order: the item first, then BR-12, before the result check and before the same-status case. */
+    @Test
+    void br12_archived_listArchived_afterTheItem_beforeResultCheckAndSameStatus() {
+        WeekList list = activeList();
+        Item item = added(list, "milk", 1, T0);
+        archive(list);
+        List<Object> before = snapshot(list, item);
+
+        assertThatThrownBy(() -> list.changeQuantity(2, dec("1.00"), T1)).isInstanceOf(NotFoundException.class);
+        assertConflict(() -> list.changeQuantity(1, dec("1.00"), T1), ConflictCode.LIST_ARCHIVED);
+        assertConflict(() -> list.changeQuantity(1, dec("-5.00"), T1), ConflictCode.LIST_ARCHIVED);
+        assertConflict(() -> list.setStatus(1, ItemStatus.BOUGHT, BUYER, "Dad", T1), ConflictCode.LIST_ARCHIVED);
+        assertConflict(() -> list.setStatus(1, ItemStatus.NEEDED, BUYER, "Dad", T1), ConflictCode.LIST_ARCHIVED);
+        assertThat(snapshot(list, item)).isEqualTo(before);
+    }
+
+    @Test
+    void it02_bought_setsBuyerNameAndTime_revisionPlusOne() {
+        WeekList list = activeList();
+        Item item = added(list, "milk", 1, T0);
+
+        list.setStatus(1, ItemStatus.BOUGHT, BUYER, "Dad", T1);
+
+        assertThat(item.getStatus()).isEqualTo(ItemStatus.BOUGHT);
+        assertThat(item.getBoughtBy()).isEqualTo(BUYER);
+        assertThat(item.getBoughtByName()).isEqualTo("Dad");
+        assertThat(item.getBoughtAt()).isEqualTo(T1);
+        assertThat(item.getUpdatedAt()).isEqualTo(T1);
+        assertThat(item.getVersion()).isZero();
+        assertThat(list.getRevision()).isEqualTo(2);
+    }
+
+    @Test
+    void it03_needed_clearsTheThreeFields_revisionPlusOne() {
+        WeekList list = activeList();
+        Item item = added(list, "milk", 1, T0);
+        list.setStatus(1, ItemStatus.BOUGHT, BUYER, "Dad", T1);
+
+        list.setStatus(1, ItemStatus.NEEDED, CALLER, "Mom", T1.plusSeconds(60));
+
+        assertThat(item.getStatus()).isEqualTo(ItemStatus.NEEDED);
+        assertThat(item.getBoughtBy()).isNull();
+        assertThat(item.getBoughtByName()).isNull();
+        assertThat(item.getBoughtAt()).isNull();
+        assertThat(item.getUpdatedAt()).isEqualTo(T1.plusSeconds(60));
+        assertThat(list.getRevision()).isEqualTo(3);
+    }
+
+    /** ADR-008: the same status again changes nothing, the first buyer stays (also another caller, later). */
+    @Test
+    void adr008_sameStatus_nothingChanged_firstBuyerStays() {
+        WeekList list = activeList();
+        Item item = added(list, "milk", 1, T0);
+        List<Object> needed = snapshot(list, item);
+
+        assertThat(list.setStatus(1, ItemStatus.NEEDED, BUYER, "Dad", T1)).isSameAs(item);
+        assertThat(snapshot(list, item)).isEqualTo(needed);
+
+        list.setStatus(1, ItemStatus.BOUGHT, BUYER, "Dad", T1);
+        List<Object> bought = snapshot(list, item);
+        list.setStatus(1, ItemStatus.BOUGHT, CALLER, "Mom", T1.plusSeconds(60));
+        assertThat(snapshot(list, item)).isEqualTo(bought);
+        assertThat(item.getBoughtByName()).isEqualTo("Dad");
+    }
+
+    /** ADR-007 (user decision): a delta on a BOUGHT item keeps the status and the bought fields. */
+    @Test
+    void fr15_deltaOnBoughtItem_staysBought_boughtFieldsKept() {
+        WeekList list = activeList();
+        Item item = added(list, "milk", 1, T0);
+        list.setStatus(1, ItemStatus.BOUGHT, BUYER, "Dad", T1);
+
+        list.changeQuantity(1, dec("1.00"), T1.plusSeconds(60));
+
+        assertThat(item.getQuantity()).isEqualTo(dec("2.00"));
+        assertThat(item.getStatus()).isEqualTo(ItemStatus.BOUGHT);
+        assertThat(item.getBoughtBy()).isEqualTo(BUYER);
+        assertThat(item.getBoughtByName()).isEqualTo("Dad");
+        assertThat(item.getBoughtAt()).isEqualTo(T1);
+        assertThat(item.getUpdatedAt()).isEqualTo(T1.plusSeconds(60));
+        assertThat(list.getRevision()).isEqualTo(3);
     }
 
     /** The same name without a choice and no NEEDED match: the cause of the 409 removed → added. */

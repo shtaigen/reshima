@@ -14,8 +14,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The active list and item add (ADR-007; FR-12, FR-13; BR-01, BR-04..BR-06, BR-12, BR-13). Item names and
- * notes are never logged and never put into an exception (NFR-02).
+ * The active list, item add, quantity delta and status (ADR-007; FR-12, FR-13, FR-15; BR-01, BR-04..BR-07,
+ * BR-09, BR-12, BR-13). Every item change goes through {@link WeekList} under the list lock. Item names,
+ * notes, deltas and statuses are never logged and never put into an exception (NFR-02).
  */
 @Service
 public class ListService {
@@ -71,6 +72,33 @@ public class ListService {
         }
         weekLists.flush(); // inserts the item (its id) and writes the revision
         return ItemResponse.from(item);
+    }
+
+    /**
+     * FR-15 quantity delta in one transaction (ADR-007, ADR-008): the {@code delta} field checks before any
+     * query (400); step 1, the list locked through the caller's membership (404); step 2,
+     * {@link WeekList#changeQuantity} (404 item, 409 {@code LIST_ARCHIVED}, 400 result, or the change and
+     * {@code revision + 1}). The lock makes concurrent deltas run one after another (BR-09).
+     */
+    @Transactional
+    public ItemResponse changeQuantity(CurrentUser caller, long groupId, long listId, long itemId,
+                                       BigDecimal delta) {
+        BigDecimal checked = ItemInput.validateDelta(delta);
+        WeekList list = weekLists.lockForCaller(listId, groupId, caller.id())      // step 1
+                .orElseThrow(NotFoundException::new);
+        return ItemResponse.from(list.changeQuantity(itemId, checked, now()));     // step 2
+    }
+
+    /**
+     * FR-15 mark bought or undo in one transaction (ADR-007, ADR-008): step 1, the list locked through the
+     * caller's membership (404); step 2, {@link WeekList#setStatus} (404 item, 409 {@code LIST_ARCHIVED}, the
+     * same status without a write, or the change and {@code revision + 1}).
+     */
+    @Transactional
+    public ItemResponse setStatus(CurrentUser caller, long groupId, long listId, long itemId, ItemStatus status) {
+        WeekList list = weekLists.lockForCaller(listId, groupId, caller.id())      // step 1
+                .orElseThrow(NotFoundException::new);
+        return ItemResponse.from(list.setStatus(itemId, status, caller.id(), caller.displayName(), now())); // step 2
     }
 
     private Instant now() {

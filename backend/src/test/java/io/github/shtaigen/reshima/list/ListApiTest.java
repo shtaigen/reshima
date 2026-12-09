@@ -2,9 +2,13 @@ package io.github.shtaigen.reshima.list;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.jayway.jsonpath.JsonPath;
 import io.github.shtaigen.reshima.support.DataApiTest;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -77,6 +81,56 @@ abstract class ListApiTest extends DataApiTest {
         return json(Map.of("name", name));
     }
 
+    /** Adds an item through the API (201) and returns its id. */
+    long addedItem(Owner o, String name) throws Exception {
+        String body = addItem(o, nameJson(name)).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        return ((Number) JsonPath.read(body, "$.id")).longValue();
+    }
+
+    MockHttpServletRequestBuilder changeQuantityRequest(TestUser user, long groupId, long listId, long itemId,
+                                                        String jsonBody) {
+        return bearer(post(itemPath(groupId, listId, itemId) + "/quantity"), user.token())
+                .contentType(MediaType.APPLICATION_JSON).content(jsonBody);
+    }
+
+    ResultActions changeQuantity(TestUser user, long groupId, long listId, long itemId, String jsonBody)
+            throws Exception {
+        return mvc.perform(changeQuantityRequest(user, groupId, listId, itemId, jsonBody));
+    }
+
+    ResultActions changeQuantity(Owner o, long itemId, String jsonBody) throws Exception {
+        return changeQuantity(o.user(), o.group(), o.list(), itemId, jsonBody);
+    }
+
+    MockHttpServletRequestBuilder setStatusRequest(TestUser user, long groupId, long listId, long itemId,
+                                                   String jsonBody) {
+        return bearer(put(itemPath(groupId, listId, itemId) + "/status"), user.token())
+                .contentType(MediaType.APPLICATION_JSON).content(jsonBody);
+    }
+
+    ResultActions setStatus(TestUser user, long groupId, long listId, long itemId, String jsonBody)
+            throws Exception {
+        return mvc.perform(setStatusRequest(user, groupId, listId, itemId, jsonBody));
+    }
+
+    ResultActions setStatus(Owner o, long itemId, String jsonBody) throws Exception {
+        return setStatus(o.user(), o.group(), o.list(), itemId, jsonBody);
+    }
+
+    static String itemPath(long groupId, long listId, long itemId) {
+        return "/api/groups/" + groupId + "/lists/" + listId + "/items/" + itemId;
+    }
+
+    /** {@code {"delta":<number>}} with the number exactly as written ({@code 1e2}, {@code -0}, {@code 0.500}). */
+    static String deltaJson(String numberText) {
+        return "{\"delta\":" + numberText + "}";
+    }
+
+    static String statusJson(String status) {
+        return "{\"status\":\"" + status + "\"}";
+    }
+
     // --- direct SQL ---
 
     /** A NEEDED or BOUGHT item written directly; a BOUGHT item gets {@code bought_*} (V1 checks). */
@@ -114,6 +168,36 @@ abstract class ListApiTest extends DataApiTest {
     long revision(long listId) {
         Long revision = jdbc.queryForObject("select revision from week_lists where id = ?", Long.class, listId);
         return revision == null ? -1 : revision;
+    }
+
+    /** The quantity set directly (within {@code ck_items_quantity_range}). */
+    void setQuantity(long itemId, String value) {
+        jdbc.update("update items set quantity = ?::numeric where id = ?", value, itemId);
+    }
+
+    /** IT-02 done directly: BOUGHT by {@code buyer} at {@code at} (V1 checks). */
+    void markBoughtInSql(long itemId, TestUser buyer, Instant at) {
+        jdbc.update("""
+                update items set status = 'BOUGHT', bought_by = ?, bought_by_name = ?, bought_at = ?, updated_at = ?
+                where id = ?
+                """, buyer.id(), buyer.displayName(), Timestamp.from(at), Timestamp.from(at), itemId);
+    }
+
+    /**
+     * The row version's {@code xmin}: every {@code UPDATE} creates a new row version with a new {@code xmin},
+     * even with the same values; a row lock alone does not change it. For "nothing written".
+     */
+    String xmin(String table, long id) {
+        String sql = switch (table) {
+            case "items" -> "select xmin::text from items where id = ?";
+            case "week_lists" -> "select xmin::text from week_lists where id = ?";
+            default -> throw new IllegalArgumentException(table);
+        };
+        return jdbc.queryForObject(sql, String.class, id);
+    }
+
+    BigDecimal quantity(long itemId) {
+        return jdbc.queryForObject("select quantity from items where id = ?", BigDecimal.class, itemId);
     }
 
     int itemCount(long listId) {

@@ -25,8 +25,38 @@ final class ItemInput {
     static final String NOT_POSITIVE = "must be greater than 0";
     static final String TOO_LARGE = "must be at most 9999";
     static final String TOO_MANY_DECIMALS = "must have at most 2 decimal places";
+    static final String DELTA_ZERO = "must not be 0";
+    /** Field check of a delta and the result check in {@link WeekList#changeQuantity} (ADR-007). */
+    static final String RESULT_TOO_LARGE = "must not make the quantity more than 9999";
+    static final String RESULT_NOT_POSITIVE = "must not make the quantity 0 or less";
 
     private ItemInput() {
+    }
+
+    /**
+     * The field checks of a quantity delta (ADR-007, BR-05), before any database query; 400 with one entry
+     * {@code delta}, the first failed check in this order: 0; more than 2 decimal places; {@code >= 9999} or
+     * {@code <= -9999}, which no quantity in (0, 9999] can absorb. Every check is cheap also for
+     * {@code 1e999999999} and {@code 1e-999999999} (no expansion of the unscaled value); the sum with a
+     * quantity, which could build a number of a billion digits, is never computed for such a value.
+     *
+     * @return the delta with scale 2 (exact after the checks), so the result keeps the scale of
+     *         {@code numeric(6,2)} whatever the delta's form ({@code 1e2}, {@code 0.500})
+     */
+    static BigDecimal validateDelta(BigDecimal delta) {
+        if (delta.signum() == 0) {
+            throw invalid("delta", DELTA_ZERO);
+        }
+        if (delta.stripTrailingZeros().scale() > QUANTITY_SCALE) {
+            throw invalid("delta", TOO_MANY_DECIMALS);
+        }
+        if (delta.compareTo(QUANTITY_MAX) >= 0) {
+            throw invalid("delta", RESULT_TOO_LARGE);
+        }
+        if (delta.compareTo(QUANTITY_MAX.negate()) <= 0) {
+            throw invalid("delta", RESULT_NOT_POSITIVE);
+        }
+        return delta.setScale(QUANTITY_SCALE, RoundingMode.UNNECESSARY);
     }
 
     static NewItem validate(@Nullable String rawName, BigDecimal quantity, Unit unit, Category category,

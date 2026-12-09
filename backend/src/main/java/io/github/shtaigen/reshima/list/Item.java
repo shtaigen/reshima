@@ -17,8 +17,10 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Row of {@code items} (V1). Part of the {@link WeekList} aggregate (ADR-004): created only by
- * {@link WeekList#addItem}. Users are ids, not associations; their names are copied (BR-08).
- * {@code version} is a plain column for now; optimistic locking comes with the edit (ADR-008, step 1e-3).
+ * {@link WeekList#addItem} and changed only through {@link WeekList}'s methods, under the list lock
+ * (ADR-007). Users are ids, not associations; their names are copied (BR-08). {@code version} is a plain
+ * column, never {@code @Version}: only the edit of FR-14 raises it (ADR-008, step 1e-3), so a delta or a
+ * status change leaves it unchanged.
  */
 @Entity
 @Table(name = "items")
@@ -96,6 +98,30 @@ class Item {
         this.addedBy = addedBy;
         this.addedByName = addedByName;
         this.createdAt = now;
+        this.updatedAt = now;
+    }
+
+    /** A delta's result, already checked by {@link WeekList#changeQuantity} (BR-05). Status unchanged. */
+    void changeQuantity(BigDecimal quantity, Instant now) {
+        this.quantity = quantity;
+        this.updatedAt = now;
+    }
+
+    /** IT-02: the buyer and the time (ADR-003 checks: {@code bought_at} and the name set with BOUGHT). */
+    void markBought(long boughtBy, String boughtByName, Instant now) {
+        this.status = ItemStatus.BOUGHT;
+        this.boughtBy = boughtBy;
+        this.boughtByName = boughtByName;
+        this.boughtAt = now;
+        this.updatedAt = now;
+    }
+
+    /** IT-03: undo clears all three {@code bought_*} fields (ADR-003). */
+    void markNeeded(Instant now) {
+        this.status = ItemStatus.NEEDED;
+        this.boughtBy = null;
+        this.boughtByName = null;
+        this.boughtAt = null;
         this.updatedAt = now;
     }
 

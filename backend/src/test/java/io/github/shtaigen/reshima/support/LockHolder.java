@@ -51,6 +51,19 @@ public final class LockHolder implements AutoCloseable {
         }
     }
 
+    /** The first column of the first row as text, read inside the holder's transaction. */
+    public String queryString(String sql, Object... args) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            for (int i = 0; i < args.length; i++) {
+                statement.setObject(i + 1, args[i]);
+            }
+            try (ResultSet rs = statement.executeQuery()) {
+                rs.next();
+                return rs.getString(1);
+            }
+        }
+    }
+
     public boolean isOpen() {
         return !ended;
     }

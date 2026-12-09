@@ -32,6 +32,8 @@ Java 21, Spring Boot 4.2, PostgreSQL 18, Flyway (ADR-002). Root `CLAUDE.md` rule
 - `WeekList` is the aggregate root: item rules (BR-06, BR-12) live in its methods and are plain unit tests. A change first loads the list with the list lock; the items load lazily after it.
 - The list lock is a native literal `for update of l` joined with the caller's membership (`WeekListRepository.lockForCaller`). No re-read: the locked row comes back as its latest version (ADR-007).
 - Name normalization only in `ItemName.normalize` (BR-13). Field validation in `ItemInput`, before any query; defaults in `ListService`.
+- Every item change (add, delta, status, and later edit and delete) is a `WeekList` method called after `lockForCaller`; never an item loaded by id or an `update ... set quantity = quantity + ?` (ADR-004, ADR-007, ADR-008).
+- `items.version` is raised only by the FR-14 edit, compared in `WeekList`; never `@Version` (ADR-008).
 - `list/` checks membership in its own native SQL and imports nothing from `group/`. A 409 payload (`duplicate`) is a DTO passed in `ConflictException` members, never an entity.
 
 ## Database (ADR-003)

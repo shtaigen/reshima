@@ -3,6 +3,7 @@ package io.github.shtaigen.reshima.list;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.jayway.jsonpath.JsonPath;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -10,7 +11,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
-/** NFR-02: item names and notes are never logged; 409 and handled 400 are not logged (ADR-005). */
+/**
+ * NFR-02: item names, notes, deltas and statuses are never logged; 409 and handled 400 are not logged
+ * (ADR-005).
+ */
 @ExtendWith(OutputCaptureExtension.class)
 class ListLogTest extends ListApiTest {
 
@@ -30,5 +34,31 @@ class ListLogTest extends ListApiTest {
 
         assertThat(output.getAll()).doesNotContain(name).doesNotContain(note).doesNotContain(longNote.substring(0, 41))
                 .doesNotContain("DUPLICATE").doesNotContain("LIST_ARCHIVED");
+    }
+
+    /**
+     * NFR-02 for the delta and the status: the item name, note, deltas and statuses are not in the output of
+     * a 200 delta, a 400 delta (field and result check), 200 status changes and 409s; 409 not logged.
+     */
+    @Test
+    void nfr02_deltaAndStatusNotLogged_in200_400_and409(CapturedOutput output) throws Exception {
+        Owner o = owner("Mom");
+        String name = "name-" + UUID.randomUUID();
+        String note = "note-" + UUID.randomUUID();
+        long item = ((Number) JsonPath.read(addItem(o, json(Map.of("name", name, "note", note)))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.id")).longValue();
+
+        changeQuantity(o, item, deltaJson("17.31")).andExpect(status().isOk());
+        changeQuantity(o, item, deltaJson("0.137")).andExpect(status().isBadRequest());
+        changeQuantity(o, item, deltaJson("-4321.09")).andExpect(status().isBadRequest());
+        setStatus(o, item, statusJson("BOUGHT")).andExpect(status().isOk());
+        setStatus(o, item, statusJson("NEEDED")).andExpect(status().isOk());
+        archiveAndStartNew(o.group(), o.list(), DEFAULT_NOW.plusSeconds(60));
+        changeQuantity(o, item, deltaJson("17.31")).andExpect(status().isConflict());
+        setStatus(o, item, statusJson("BOUGHT")).andExpect(status().isConflict());
+
+        assertThat(output.getAll()).doesNotContain(name).doesNotContain(note)
+                .doesNotContain("17.31").doesNotContain("0.137").doesNotContain("4321.09")
+                .doesNotContain("BOUGHT").doesNotContain("NEEDED").doesNotContain("LIST_ARCHIVED");
     }
 }

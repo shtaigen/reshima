@@ -30,7 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * The active list, item add, quantity delta, status, edit and delete (ADR-007, lists and items), and the history
- * of archived weeks (ADR-007 History API).
+ * of archived weeks (ADR-007 History API) and the copy from it (ADR-007 Copy API).
  */
 @RestController
 class ListController {
@@ -150,6 +150,32 @@ class ListController {
         ItemResponse item = listService.addItem(user, groupId, listId, request);
         return ResponseEntity.created(URI.create("/api/groups/" + groupId + "/lists/" + listId + "/items/" + item.id()))
                 .body(item);
+    }
+
+    /**
+     * FR-19 copy from an archived week (member; ADR-007 Copy API): {@code listId} is the ACTIVE target,
+     * {@code sourceListId} an ARCHIVED week of the group. 200, not 201: several items may be created. A missing or
+     * null {@code sourceListId} or {@code itemIds} is 400 without {@code errors}. 409 {@code LIST_ARCHIVED} when the
+     * target is closed (BR-12).
+     */
+    @PostMapping("/api/groups/{groupId}/lists/{listId}/copy")
+    @ResponseStatus(HttpStatus.OK)
+    @ApiResponse(responseCode = "400", description = ProblemResponses.BAD_REQUEST, content = @Content(
+            mediaType = ProblemResponses.MEDIA_TYPE, schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "401", description = ProblemResponses.UNAUTHORIZED, content = @Content(
+            mediaType = ProblemResponses.MEDIA_TYPE, schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "404", description = ProblemResponses.NOT_FOUND, content = @Content(
+            mediaType = ProblemResponses.MEDIA_TYPE, schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "409", description = ProblemResponses.CONFLICT, content = @Content(
+            mediaType = ProblemResponses.MEDIA_TYPE, schema = @Schema(implementation = ProblemDetail.class)))
+    CopyItemsResponse copyItems(@Parameter(hidden = true) CurrentUser user, @PathVariable long groupId,
+                                @PathVariable long listId, @RequestBody CopyItemsRequest request) {
+        Long sourceListId = request.sourceListId();
+        long[] itemIds = request.itemIds();
+        if (sourceListId == null || itemIds == null) {
+            throw new BadRequestException();
+        }
+        return listService.copyItems(user, groupId, listId, sourceListId, itemIds);
     }
 
     /**

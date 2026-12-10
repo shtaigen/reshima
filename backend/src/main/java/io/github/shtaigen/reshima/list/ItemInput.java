@@ -3,6 +3,8 @@ package io.github.shtaigen.reshima.list;
 import io.github.shtaigen.reshima.common.error.InvalidFieldException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.HashSet;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -30,7 +32,36 @@ final class ItemInput {
     static final String RESULT_TOO_LARGE = "must not make the quantity more than 9999";
     static final String RESULT_NOT_POSITIVE = "must not make the quantity 0 or less";
 
+    /** ADR-007 Copy API: at most this many ids in one copy (step 1g-3 review). */
+    static final int ITEM_IDS_MAX = 500;
+    static final String ITEM_IDS_EMPTY = "must not be empty";
+    static final String ITEM_IDS_TOO_MANY = "must contain at most 500 ids";
+    static final String ITEM_IDS_REPEATED = "must not repeat an id";
+
     private ItemInput() {
+    }
+
+    /**
+     * The field checks of a copy's {@code itemIds} (ADR-007 Copy API), before any database query; 400 with one
+     * entry {@code itemIds}, the first failed check in this order: empty; more than 500 ids; an id twice. The
+     * messages never contain an id.
+     *
+     * @return the ids as a set (the order does not matter: items are processed in the source week's order)
+     */
+    static Set<Long> validateItemIds(long[] itemIds) {
+        if (itemIds.length == 0) {
+            throw invalid("itemIds", ITEM_IDS_EMPTY);
+        }
+        if (itemIds.length > ITEM_IDS_MAX) {
+            throw invalid("itemIds", ITEM_IDS_TOO_MANY);
+        }
+        Set<Long> ids = new HashSet<>();
+        for (long id : itemIds) {
+            if (!ids.add(id)) {
+                throw invalid("itemIds", ITEM_IDS_REPEATED);
+            }
+        }
+        return ids;
     }
 
     /**

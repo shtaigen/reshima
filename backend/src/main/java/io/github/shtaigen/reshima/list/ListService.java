@@ -10,13 +10,15 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The active list, item add, quantity delta, status, edit and delete (ADR-007; FR-12..FR-16; BR-01,
- * BR-04..BR-07, BR-09, BR-12..BR-14). Every item change goes through {@link WeekList} under the list lock. Item
- * names, notes, deltas, statuses and versions are never logged and never put into an exception (NFR-02).
+ * The active list, item add, quantity delta, status, edit and delete, the history and the copy from it (ADR-007;
+ * FR-12..FR-16, FR-18, FR-19; BR-01, BR-04..BR-07, BR-09, BR-12..BR-14). Every item change goes through
+ * {@link WeekList} under the list lock. Item names, notes, deltas, statuses and versions are never logged and
+ * never put into an exception (NFR-02).
  */
 @Service
 public class ListService {
@@ -112,6 +114,31 @@ public class ListService {
         }
         weekLists.flush(); // inserts the item (its id) and writes the revision
         return ItemResponse.from(item);
+    }
+
+    /**
+     * FR-19 copy in one transaction (ADR-007 Copy API): the {@code itemIds} field checks before any query (400);
+     * step 1, the target locked through the caller's membership (404); step 2, the source read in a new statement
+     * as an ARCHIVED week of the group, without a lock (404: an archived week never changes its copied fields,
+     * BR-12); step 3, {@link WeekList#copyItems} (404 item, 409 {@code LIST_ARCHIVED}, or the copy and
+     * {@code revision + 1} once); step 4, the flush (the ids of the new items), then the response. Any error
+     * writes nothing. Not {@code addItem} in a loop: it raises {@code revision} per item and throws on a duplicate.
+     */
+    @Transactional
+    public CopyItemsResponse copyItems(CurrentUser caller, long groupId, long listId, long sourceListId,
+                                       long[] itemIds) {
+        Set<Long> ids = ItemInput.validateItemIds(itemIds);
+        WeekList target = weekLists.lockForCaller(listId, groupId, caller.id())                  // step 1
+                .orElseThrow(NotFoundException::new);
+        WeekList source = weekLists.findArchivedForCaller(sourceListId, groupId, caller.id())   // step 2
+                .orElseThrow(NotFoundException::new);
+        CopiedItems copied = target.copyItems(source, ids, caller.id(), caller.displayName(), now()); // step 3
+        weekLists.flush(); // step 4: inserts the new items (their ids), writes the revision and the raised items
+        return new CopyItemsResponse(responses(copied.created()), responses(copied.increased()));
+    }
+
+    private static List<ItemResponse> responses(List<Item> items) {
+        return items.stream().map(ItemResponse::from).toList();
     }
 
     /**

@@ -48,6 +48,11 @@ Java 21, Spring Boot 4.2, PostgreSQL 18, Flyway (ADR-002). Root `CLAUDE.md` rule
 - The weeks statement is mapped by the typed `@SqlResultSetMapping` `ArchivedListRow` on `WeekList`; Spring Data's untyped native DTO path does no type conversion.
 - No ETag, no `Cache-Control` from the controller (Spring Security's defaults stay), no filter parameter (the client filters), no paging.
 
+## Copy (ADR-007 "Copy API")
+- `POST .../lists/{listId}/copy`: `lockForCaller` on the ACTIVE target, then `findArchivedForCaller` on the source in a new statement without a lock, then `WeekList.copyItems`. Never `addItem` in a loop.
+- One `revision + 1` per copy, however many items it creates or raises (ADR-008). A copied item raises the first NEEDED item with the same normalized name and unit, or is added separately.
+- `copyItems` loops over a snapshot of the selected source items, never over `source.items`. New items have no id before the flush; `FIRST_ADDED` sorts them last (`nullsLast`).
+
 ## Weekly close (ADR-011 "Close job")
 - `WeeklyCloseJob.run()` (`@Scheduled`, fixed delay one minute) reads the due groups without a lock; each group is closed by `WeekListCloser.close` in its own transaction (a separate bean: no self-invocation). A failing group is logged at ERROR and does not stop the run.
 - Lock order group → list: `GroupScheduleRepository.lockById` (literal `for update`, also reads the schedule), then `WeekListRepository.lockDue` (literal `for update of l`). Never the reverse, never `@Lock`. `list/` maps the schedule columns itself (`GroupSchedule`) and imports nothing from `group/`.

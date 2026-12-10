@@ -22,8 +22,12 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -47,9 +51,13 @@ import org.jspecify.annotations.Nullable;
                 @ColumnResult(name = "not_bought_count", type = Long.class)}))
 public class WeekList {
 
-    /** BR-06: of several NEEDED duplicates, the first by {@code created_at, id} (ADR-007). */
-    private static final Comparator<Item> FIRST_ADDED =
-            Comparator.comparing(Item::getCreatedAt).thenComparing(Item::getId);
+    /**
+     * BR-06: of several NEEDED duplicates, the first by {@code created_at, id} (ADR-007). An item created by a copy
+     * has no id before the flush; it sorts after the loaded items with the same {@code created_at} (its id, given at
+     * the flush, is higher), and among such items {@code min} keeps the first created.
+     */
+    private static final Comparator<Item> FIRST_ADDED = Comparator.comparing(Item::getCreatedAt)
+            .thenComparing(Item::getId, Comparator.nullsLast(Comparator.naturalOrder()));
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -126,6 +134,58 @@ public class WeekList {
         items.add(item);
         revision++;
         return item;
+    }
+
+    /**
+     * FR-19 copy, ADR-007 Copy API step 3, on the locked ACTIVE target. In this order: every id among the source
+     * week's items, else 404; this list is not ACTIVE → 409 {@code LIST_ARCHIVED} (BR-12); then each selected item
+     * in the source's {@code created_at, id} order: the first NEEDED item of this list by {@code created_at, id} with
+     * the same normalized name and the same unit is raised to the sum if the sum is at most 9999 (BR-06, BR-05;
+     * {@code updated_at}, {@code version} unchanged); otherwise (none, or the sum above 9999: no further item is
+     * tried) a new NEEDED item by the caller (IT-01). Then {@code revision + 1} once (ADR-008). Nothing changes when
+     * a check fails. The loop runs over a snapshot of the selected items, never over {@code source.items}: were
+     * source and target one instance, adding to the same collection while iterating it would fail.
+     */
+    CopiedItems copyItems(WeekList source, Set<Long> itemIds, long callerId, String callerName, Instant now) {
+        Map<Long, Item> sourceItems = new HashMap<>();
+        for (Item item : source.getItems()) {
+            sourceItems.put(item.getId(), item);
+        }
+        List<Item> selected = new ArrayList<>(itemIds.size());
+        for (Long itemId : itemIds) {
+            Item item = sourceItems.get(itemId);
+            if (item == null) {
+                throw new NotFoundException();
+            }
+            selected.add(item);
+        }
+        if (status != ListStatus.ACTIVE) {
+            throw new ConflictException(ConflictCode.LIST_ARCHIVED);
+        }
+        selected.sort(FIRST_ADDED);
+
+        Set<Item> created = new LinkedHashSet<>();
+        Set<Item> increased = new LinkedHashSet<>();
+        for (Item copied : selected) {
+            String nameNormalized = ItemName.normalize(copied.getName());
+            Optional<Item> same = findSameNameAndUnit(nameNormalized, copied.getUnit());
+            if (same.isPresent()) {
+                Item existing = same.get();
+                BigDecimal sum = existing.getQuantity().add(copied.getQuantity());
+                if (sum.compareTo(ItemInput.QUANTITY_MAX) <= 0) {
+                    existing.changeQuantity(sum, now);
+                    if (!created.contains(existing)) {
+                        increased.add(existing);
+                    }
+                    continue;
+                }
+            }
+            Item item = new Item(this, NewItem.copiedFrom(copied), callerId, callerName, now);
+            items.add(item);
+            created.add(item);
+        }
+        revision++;
+        return new CopiedItems(List.copyOf(created), List.copyOf(increased));
     }
 
     /**
@@ -243,6 +303,15 @@ public class WeekList {
         return items.stream()
                 .filter(item -> item.getStatus() == ItemStatus.NEEDED)
                 .filter(item -> item.getNameNormalized().equals(nameNormalized))
+                .min(FIRST_ADDED);
+    }
+
+    /** ADR-007 Copy API (Q1 of the step 1g-3 plan review): the unit is part of the match. */
+    private Optional<Item> findSameNameAndUnit(String nameNormalized, Unit unit) {
+        return items.stream()
+                .filter(item -> item.getStatus() == ItemStatus.NEEDED)
+                .filter(item -> item.getNameNormalized().equals(nameNormalized))
+                .filter(item -> item.getUnit() == unit)
                 .min(FIRST_ADDED);
     }
 

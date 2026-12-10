@@ -24,6 +24,7 @@ class ListApiDocsTest extends ListApiTest {
         assertResponses(docs, "/api/groups/{groupId}/lists/archived", "get", "200", "400", "401", "404");
         assertResponses(docs, "/api/groups/{groupId}/lists/{listId}", "get", "200", "400", "401", "404");
         assertResponses(docs, "/api/groups/{groupId}/lists/{listId}/items", "post", "201", "400", "401", "404", "409");
+        assertResponses(docs, "/api/groups/{groupId}/lists/{listId}/copy", "post", "200", "400", "401", "404", "409");
         assertResponses(docs, "/api/groups/{groupId}/lists/{listId}/items/{itemId}/quantity", "post",
                 "200", "400", "401", "404", "409");
         assertResponses(docs, "/api/groups/{groupId}/lists/{listId}/items/{itemId}/status", "put",
@@ -79,6 +80,17 @@ class ListApiDocsTest extends ListApiTest {
         assertThat((String) JsonPath.read(docs, weeks + ".type")).isEqualTo("array");
         assertThat((String) JsonPath.read(docs, weeks + ".items.$ref")).endsWith("/ArchivedListSummary");
         assertThat((String) JsonPath.read(docs, week + ".$ref")).endsWith("/ArchivedListResponse");
+    }
+
+    /** NFR-08 for ADR-007 Copy API: the 200 is {@code {created, increased}} (springdoc's default media type). */
+    @Test
+    void nfr08_copy_200Schema() throws Exception {
+        String docs = mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String copy = "$.paths['/api/groups/{groupId}/lists/{listId}/copy']"
+                + ".post.responses['200'].content['*/*'].schema";
+
+        assertThat((String) JsonPath.read(docs, copy + ".$ref")).endsWith("/CopyItemsResponse");
     }
 
     private static void assertResponses(String docs, String path, String method, String... codes) {

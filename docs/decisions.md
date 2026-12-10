@@ -291,7 +291,7 @@ Status: Accepted (step 1f, commit 672c4f7; details: step 1f review, 2026-12-09)
 - Why polling: simple and reliable on mobile networks; WebSocket on Android needs connection handling across background, Doze and network changes, too much work for a list that changes a few times a day. This replaces the WebSocket idea from the first discussion.
 
 ## ADR-011: Weekly close
-Status: Planned; the close job specified for step 1g-1 (2026-12-09)
+Status: Accepted for the close job (step 1g-1, commit e291bec); a changed schedule (FR-11) Planned for step 1g-4
 
 - `closes_at` is stored on each list when it is created, computed from the group's day, local time and time zone with `java.time` (daylight saving handled). Default Saturday 22:00 `Asia/Jerusalem` (BR-10).
 - A `@Scheduled` job every minute closes every ACTIVE list with `closes_at <= now`, one transaction per group: archive the list, create the next empty one. Nothing is carried over (BR-11). The job is idempotent: the partial unique index (one ACTIVE list per group) and the status check make a second run a no-op.
@@ -320,6 +320,14 @@ Status: Planned; the close job specified for step 1g-1 (2026-12-09)
   - Logs: INFO for each closed group with ids only (group, archived list, new list, new `closes_at`); ERROR for a failed group; DEBUG for a skipped group; a run with nothing due writes nothing (it runs every minute). No names.
   - Tests of the race "an item change waits for the close" need the close to stop while it holds the list lock; the plan proposes the way (for example a test-only probe in the close transaction that does nothing in production) and checks it against the rule of deterministic races (DataApiTest, LockHolder, `pg_blocking_pids`, bounded waits).
   - Mutation check (ADR-016), each killed by its effect: without `for update of l` (a stale `revision` written back, an item change after the close not 409); without the group lock (the deadlock with the only member leaving, PostgreSQL aborts one side); without the flush (the one-ACTIVE-list index); `closes_at <= :now` turned into `(... or true)`, separately in the candidates and in step 2 (a list not yet due is closed; the candidate filter alone would hide the step 2 mutation); one group's failure stopping the run (the next group stays ACTIVE).
+  - Implementation (step 1g-1, commit e291bec, prompts/1g-1-report.md): `WeeklyCloseJob` (the run and the logs) and `WeekListCloser` (one group, `@Transactional`) in `list/`; the group lock and the schedule through `GroupSchedule`, a read-only `@Immutable` mapping of three columns of `groups` in `list/`, so `list/` does not depend on `group/` (ADR-004). Scheduling is `@EnableScheduling` behind `reshima.scheduling.enabled` (`common/scheduling/SchedulingConfig`); the tests switch it off in `src/test/resources/config/application.yml`, which Spring Boot layers on top of the main file (a second `application.yml` at the classpath root would replace it). With no `initialDelay` the first run starts at startup, so closes missed while the server was down are caught up at once. The race "an item change waits for the close" uses `CloseProbe`, a no-op bean in production that tests replace to pause the close after step 2 and record its backend pid.
+  - Step 1g-1 mutation results (prompts/1g-1-report.md), all killed by their effect:
+    - without `for update of l`: the close wrote the old `revision` back (1 instead of 2), and an add was no longer blocked by the close;
+    - without the group lock: PostgreSQL reported `deadlock detected` between the close and the only member leaving, and the leave answered 500 (live proof of the deadlock above); a group deleted while the close waited was reported `NOT_DUE` instead of `NO_GROUP`;
+    - without the flush: the insert broke `uq_week_lists_one_active_per_group`, the group was logged at ERROR and stayed ACTIVE (live proof that the `IDENTITY` insert runs at `persist`);
+    - `or true` in step 2: a run that waited for another closed the new, not yet due list;
+    - stopping the run at the first failure: the other due group stayed ACTIVE.
+    - `or true` in the candidates survived at first: step 2 checks the time again under the lock, so no data changes; the only effect is that every run locks every group with an ACTIVE list and logs a DEBUG skip for each. The test "a run with nothing due writes nothing" now runs with the job's logger at DEBUG and kills it.
 
 ## ADR-012: Android stack
 Status: Planned

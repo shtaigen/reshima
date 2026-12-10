@@ -7,6 +7,8 @@ import io.github.shtaigen.reshima.common.error.InvalidFieldException;
 import io.github.shtaigen.reshima.common.error.NotFoundException;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
+import jakarta.persistence.ColumnResult;
+import jakarta.persistence.ConstructorResult;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -14,6 +16,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.OneToMany;
+import jakarta.persistence.SqlResultSetMapping;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -28,9 +31,20 @@ import org.jspecify.annotations.Nullable;
  * through it, so BR-05 (delta results), BR-06, BR-07, BR-12 and BR-14 live here and are plain unit tests.
  * The items are a lazy one-to-many; a change loads the list with the lock of ADR-007 first, so the items are
  * read after the lock.
+ *
+ * <p>{@code ArchivedListRow}: the typed result mapping of the history's weeks statement (ADR-007 History API,
+ * {@link WeekListRepository#findArchivedWeeksForCaller}). Explicit column types, so {@code timestamptz} is read
+ * as {@code Instant} and {@code count(*)} as {@code Long}; Spring Data's untyped DTO path does no conversion.
  */
 @Entity
 @Table(name = "week_lists")
+@SqlResultSetMapping(name = "ArchivedListRow", classes = @ConstructorResult(targetClass = ArchivedListRow.class,
+        columns = {
+                @ColumnResult(name = "id", type = Long.class),
+                @ColumnResult(name = "started_at", type = Instant.class),
+                @ColumnResult(name = "closes_at", type = Instant.class),
+                @ColumnResult(name = "closed_at", type = Instant.class),
+                @ColumnResult(name = "not_bought_count", type = Long.class)}))
 public class WeekList {
 
     /** BR-06: of several NEEDED duplicates, the first by {@code created_at, id} (ADR-007). */

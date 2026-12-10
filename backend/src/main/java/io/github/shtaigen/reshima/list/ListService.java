@@ -60,6 +60,36 @@ public class ListService {
     }
 
     /**
+     * FR-18 list of weeks (ADR-007 History API), one read-only transaction, no lock. Step 1: the caller's role
+     * (no row → 404, BR-01), needed because an empty list is a valid answer for a member. Step 2: the ARCHIVED
+     * weeks joined with the caller's membership, newest first, each with its NEEDED count (BR-11, NFR-05).
+     */
+    @Transactional(readOnly = true)
+    public List<ArchivedListSummary> archivedWeeks(long caller, long groupId) {
+        weekLists.findCallerRole(groupId, caller).orElseThrow(NotFoundException::new);   // step 1
+        return weekLists.findArchivedWeeksForCaller(groupId, caller).stream()            // step 2
+                .map(ArchivedListSummary::from)
+                .toList();
+    }
+
+    /**
+     * FR-18 one archived week (ADR-007 History API), one read-only transaction, no lock. Step 1: the ARCHIVED
+     * list joined with the caller's membership (no row → 404: also the ACTIVE list, BR-01). Step 2: its items,
+     * loaded lazily, all statuses, ordered by {@link ItemOrder}.
+     */
+    @Transactional(readOnly = true)
+    public ArchivedListResponse archivedWeek(long caller, long groupId, long listId) {
+        WeekList list = weekLists.findArchivedForCaller(listId, groupId, caller)         // step 1
+                .orElseThrow(NotFoundException::new);
+        List<ItemResponse> items = list.getItems().stream()                               // step 2
+                .sorted(ItemOrder.COMPARATOR)
+                .map(ItemResponse::from)
+                .toList();
+        return new ArchivedListResponse(list.getId(), list.getStartedAt(), list.getClosesAt(),
+                list.getClosedAt(), items);
+    }
+
+    /**
      * FR-13 in one transaction (ADR-007): field validation before any query (400); step 1, the list locked
      * through the caller's membership (404); step 2, {@link WeekList#addItem} (409 {@code LIST_ARCHIVED}, 409
      * {@code DUPLICATE} with the existing item, or the new item and {@code revision + 1}).

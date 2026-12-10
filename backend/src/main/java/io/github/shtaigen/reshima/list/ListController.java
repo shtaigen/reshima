@@ -13,6 +13,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.math.BigDecimal;
 import java.net.URI;
+import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -27,7 +28,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-/** The active list, item add, quantity delta, status, edit and delete (ADR-007, lists and items). */
+/**
+ * The active list, item add, quantity delta, status, edit and delete (ADR-007, lists and items), and the history
+ * of archived weeks (ADR-007 History API).
+ */
 @RestController
 class ListController {
 
@@ -89,6 +93,42 @@ class ListController {
                 yield null;
             }
         };
+    }
+
+    /**
+     * FR-18 list of archived weeks (member; ADR-007 History API): newest first ({@code closes_at desc, id desc},
+     * NFR-05), each with {@code notBoughtCount} (BR-11). A member without archived weeks gets {@code []}. No
+     * ETag and no {@code Cache-Control} from here: Spring Security's default cache headers stay. The literal
+     * {@code archived} is preferred over {@code {listId}} by Spring MVC's pattern specificity.
+     */
+    @GetMapping("/api/groups/{groupId}/lists/archived")
+    @ResponseStatus(HttpStatus.OK)
+    @ApiResponse(responseCode = "400", description = ProblemResponses.BAD_REQUEST, content = @Content(
+            mediaType = ProblemResponses.MEDIA_TYPE, schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "401", description = ProblemResponses.UNAUTHORIZED, content = @Content(
+            mediaType = ProblemResponses.MEDIA_TYPE, schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "404", description = ProblemResponses.NOT_FOUND, content = @Content(
+            mediaType = ProblemResponses.MEDIA_TYPE, schema = @Schema(implementation = ProblemDetail.class)))
+    List<ArchivedListSummary> archivedWeeks(@Parameter(hidden = true) CurrentUser user,
+                                            @PathVariable long groupId) {
+        return listService.archivedWeeks(user.id(), groupId);
+    }
+
+    /**
+     * FR-18 one archived week (member; ADR-007 History API): all its items in NFR-05 order; the client filters
+     * (a query parameter is ignored). The ACTIVE list's id is 404 here, like a missing one. No ETag.
+     */
+    @GetMapping("/api/groups/{groupId}/lists/{listId}")
+    @ResponseStatus(HttpStatus.OK)
+    @ApiResponse(responseCode = "400", description = ProblemResponses.BAD_REQUEST, content = @Content(
+            mediaType = ProblemResponses.MEDIA_TYPE, schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "401", description = ProblemResponses.UNAUTHORIZED, content = @Content(
+            mediaType = ProblemResponses.MEDIA_TYPE, schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "404", description = ProblemResponses.NOT_FOUND, content = @Content(
+            mediaType = ProblemResponses.MEDIA_TYPE, schema = @Schema(implementation = ProblemDetail.class)))
+    ArchivedListResponse archivedWeek(@Parameter(hidden = true) CurrentUser user, @PathVariable long groupId,
+                                      @PathVariable long listId) {
+        return listService.archivedWeek(user.id(), groupId, listId);
     }
 
     /**

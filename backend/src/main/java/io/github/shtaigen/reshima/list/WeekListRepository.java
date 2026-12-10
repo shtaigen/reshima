@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.NativeQuery;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -67,6 +68,35 @@ public interface WeekListRepository extends JpaRepository<WeekList, Long> {
             for update of l
             """, nativeQuery = true)
     Optional<WeekList> lockDue(@Param("groupId") long groupId, @Param("now") Instant now);
+
+    /**
+     * History, list of weeks, step 2 (ADR-007 History API, FR-18, BR-11, NFR-05): the group's ARCHIVED lists,
+     * joined with the caller's membership (BR-01), newest first; {@code not_bought_count} is a correlated
+     * subquery, so the items are never loaded. Step 1 ({@link #findCallerRole}) tells a member without archived
+     * weeks (empty) from a non-member (404). Mapped by {@code ArchivedListRow} on {@link WeekList}.
+     */
+    @NativeQuery(value = """
+            select l.id, l.started_at, l.closes_at, l.closed_at,
+                   (select count(*) from items i where i.list_id = l.id and i.status = 'NEEDED') as not_bought_count
+            from week_lists l
+            join memberships m on m.group_id = l.group_id and m.user_id = :caller
+            where l.group_id = :groupId and l.status = 'ARCHIVED'
+            order by l.closes_at desc, l.id desc
+            """, sqlResultSetMapping = "ArchivedListRow")
+    List<ArchivedListRow> findArchivedWeeksForCaller(@Param("groupId") long groupId, @Param("caller") long caller);
+
+    /**
+     * History, one week, step 1 (ADR-007 History API): an ARCHIVED list of the group, joined with the caller's
+     * membership (BR-01). The ACTIVE list, a missing id, another group's list and a non-member give no row (404).
+     * No lock; the items load lazily in a new statement.
+     */
+    @Query(value = """
+            select l.* from week_lists l
+            join memberships m on m.group_id = l.group_id and m.user_id = :caller
+            where l.id = :listId and l.group_id = :groupId and l.status = 'ARCHIVED'
+            """, nativeQuery = true)
+    Optional<WeekList> findArchivedForCaller(@Param("listId") long listId, @Param("groupId") long groupId,
+                                             @Param("caller") long caller);
 
     /** View (ADR-007): the group's ACTIVE list, joined with the caller's membership; empty means 404. */
     @Query(value = """

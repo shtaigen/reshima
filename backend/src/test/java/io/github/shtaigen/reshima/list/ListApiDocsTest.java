@@ -21,6 +21,8 @@ class ListApiDocsTest extends ListApiTest {
                 .andReturn().getResponse().getContentAsString();
 
         assertResponses(docs, "/api/groups/{groupId}/lists/active", "get", "200", "304", "400", "401", "404");
+        assertResponses(docs, "/api/groups/{groupId}/lists/archived", "get", "200", "400", "401", "404");
+        assertResponses(docs, "/api/groups/{groupId}/lists/{listId}", "get", "200", "400", "401", "404");
         assertResponses(docs, "/api/groups/{groupId}/lists/{listId}/items", "post", "201", "400", "401", "404", "409");
         assertResponses(docs, "/api/groups/{groupId}/lists/{listId}/items/{itemId}/quantity", "post",
                 "200", "400", "401", "404", "409");
@@ -60,6 +62,23 @@ class ListApiDocsTest extends ListApiTest {
         assertThat(okContent).containsOnlyKeys("application/json");
         String okSchema = JsonPath.read(docs, operation + ".responses['200'].content['application/json'].schema.$ref");
         assertThat(okSchema).endsWith("/ActiveListResponse");
+    }
+
+    /**
+     * NFR-08 for ADR-007 History API: the weeks are an array of summaries; one week is its own schema. The 200 is
+     * derived by springdoc from the return type and {@code @ResponseStatus}, so its media type is springdoc's
+     * default {@code *}{@code /*}, as for the other {@code @ResponseStatus} operations.
+     */
+    @Test
+    void nfr08_history_200Schemas() throws Exception {
+        String docs = mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String weeks = "$.paths['/api/groups/{groupId}/lists/archived'].get.responses['200'].content['*/*'].schema";
+        String week = "$.paths['/api/groups/{groupId}/lists/{listId}'].get.responses['200'].content['*/*'].schema";
+
+        assertThat((String) JsonPath.read(docs, weeks + ".type")).isEqualTo("array");
+        assertThat((String) JsonPath.read(docs, weeks + ".items.$ref")).endsWith("/ArchivedListSummary");
+        assertThat((String) JsonPath.read(docs, week + ".$ref")).endsWith("/ArchivedListResponse");
     }
 
     private static void assertResponses(String docs, String path, String method, String... codes) {

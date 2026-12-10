@@ -42,6 +42,12 @@ Java 21, Spring Boot 4.2, PostgreSQL 18, Flyway (ADR-002). Root `CLAUDE.md` rule
 - A 304 is decided from the list row of `findActiveForCaller` alone and never touches `items` (the SQL log test in `ListETagTest` pins it).
 - `list/` checks membership in its own native SQL and imports nothing from `group/`. A 409 payload (`duplicate`) is a DTO passed in `ConflictException` members, never an entity.
 
+## History (ADR-007 "History API")
+- `GET .../lists/archived` (weeks with `notBoughtCount`) and `GET .../lists/{listId}` (one week) return ARCHIVED lists only; the ACTIVE list's id is 404 there, and its only read path is `/lists/active`.
+- Membership in the SQL: the weeks run `findCallerRole` first (an empty list is valid for a member), then the weeks statement joined with membership; one week is `findArchivedForCaller` (joined, `status = 'ARCHIVED'`). `notBoughtCount` is a subquery; never load items for it.
+- The weeks statement is mapped by the typed `@SqlResultSetMapping` `ArchivedListRow` on `WeekList`; Spring Data's untyped native DTO path does no type conversion.
+- No ETag, no `Cache-Control` from the controller (Spring Security's defaults stay), no filter parameter (the client filters), no paging.
+
 ## Weekly close (ADR-011 "Close job")
 - `WeeklyCloseJob.run()` (`@Scheduled`, fixed delay one minute) reads the due groups without a lock; each group is closed by `WeekListCloser.close` in its own transaction (a separate bean: no self-invocation). A failing group is logged at ERROR and does not stop the run.
 - Lock order group → list: `GroupScheduleRepository.lockById` (literal `for update`, also reads the schedule), then `WeekListRepository.lockDue` (literal `for update of l`). Never the reverse, never `@Lock`. `list/` maps the schedule columns itself (`GroupSchedule`) and imports nothing from `group/`.

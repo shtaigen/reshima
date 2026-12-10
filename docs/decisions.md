@@ -37,7 +37,7 @@ Status: Accepted (step 1a, commit 6919649)
   - `users.email varchar(320)` nullable (the token claim is optional); `users.display_name varchar(100) not null` (the fallback when the token has no name: ADR-006); `firebase_uid varchar(128)` (Firebase limit).
   - Names copied for BR-08 (`added_by_name`, `bought_by_name`) are `varchar(100)` like `display_name`; `added_by_name` is not null.
   - `items.name_normalized` is `text`: NFKC can make a string much longer, and the length rule is checked on `name`.
-  - `groups.close_day_of_week varchar(9)` + `CHECK` of `java.time.DayOfWeek` names; `close_local_time time`; `time_zone varchar(64)`, validity checked in Java with `ZoneId.of`. No database defaults for BR-10 or BR-05: defaults live in one place, the service.
+  - `groups.close_day_of_week varchar(9)` + `CHECK` of `java.time.DayOfWeek` names; `close_local_time time`; `time_zone varchar(64)`, validity checked in Java with `ZoneId.of`; on write only ids of `ZoneId.getAvailableZoneIds()` are accepted (ADR-007 Group settings, step 1g-4 review). No database defaults for BR-10 or BR-05: defaults live in one place, the service.
   - `invites.code varchar(16)`, `CHECK` length at least 8; the service generates 10 characters from Crockford Base32 (no I, L, O, U) (BR-15).
   - Consistency checks: on `items`, `bought_at` and `bought_by_name` are set exactly when status is BOUGHT (`bought_by` may be null after the user is deleted); undo (IT-03) clears all three. On `week_lists`, `closed_at` is set exactly when status is ARCHIVED, and `closes_at > started_at`. `items.updated_at` is not null (equals `created_at` on insert).
   - Indexes: `week_lists (group_id, closes_at desc)` serves the foreign key and the history order (NFR-05).
@@ -96,7 +96,7 @@ Status: Accepted (step 1b, commit e51f873)
 - Alternatives: own email + password with own JWT (more code, more risk); phone number with SMS (cost, abuse protection); Google ID token from Credential Manager verified directly without Firebase (possible, but token refresh becomes our problem, and Firebase is needed for push later anyway).
 
 ## ADR-007: Authorization by group membership
-Status: Accepted for groups, members and invites (steps 1c and 1d, commits e17945a and 5a16cb2); the share link is Planned for step 3a; lists and items: view and add Accepted (step 1e-1, commit 26fc5f8), quantity delta and status Accepted (step 1e-2, commit 1b2da80), edit and delete with the author-or-ADMIN rule (BR-07) Accepted (step 1e-3, commit 135a4c6); history Accepted (step 1g-2, commit 434f09d); copy from history Accepted (step 1g-3, commit c0970cc)
+Status: Accepted for groups, members and invites (steps 1c and 1d, commits e17945a and 5a16cb2); the share link is Planned for step 3a; lists and items: view and add Accepted (step 1e-1, commit 26fc5f8), quantity delta and status Accepted (step 1e-2, commit 1b2da80), edit and delete with the author-or-ADMIN rule (BR-07) Accepted (step 1e-3, commit 135a4c6); history Accepted (step 1g-2, commit 434f09d); copy from history Accepted (step 1g-3, commit c0970cc); group settings (FR-11) Planned for step 1g-4
 
 - URLs are group-scoped: `/api/groups/{groupId}/...`. Every query that loads a group's data joins the caller's membership, so a non-member gets 404 (BR-01). ADMIN-only operations check the role and return 403 (BR-02). Author-or-ADMIN operations (BR-07) check the author and the role and return 403.
 - Why: the same IDOR protection as before (ownership in the query, not filtering after loading), adapted to groups instead of one owner.
@@ -315,6 +315,38 @@ Status: Accepted for groups, members and invites (steps 1c and 1d, commits e1794
   - Observed at step 1g-3: `GET`, `PUT` and `DELETE` on `.../copy` answer 405 with `Allow: POST` exactly; the SQL of a copy is the target lock, the source week, the source items, the target items (not read on a 409), the inserts in processing order, `update week_lists`, then `update items` of the raised items. Two copies waiting for the same list: PostgreSQL queues the second behind the first waiter's tuple lock, so `pg_blocking_pids` of the second names the first, not the holder; the test counts the chain of waiters recursively, with a bounded wait.
   - Step 1g-3 mutation results (prompts/1g-3-report.md), all killed by their effect: without `for update of l` two concurrent copies made two rows per item (also a copy during the close was a 500 on the one-ACTIVE-list index, a copy during a group delete a 500 on `items_list_id_fkey`); `or true` on `l.status = 'ARCHIVED'` copied the active list into itself (200 instead of 404); without the unit filter an item in `KG` raised one in `PCS`; without the 9999 check the `numeric(6,2)` overflow reached the client as the catch-all 500 (Spring's `DataIntegrityViolationException`, "numeric field overflow"); the lookup over the target's items copied an item of the active list (200 instead of 404). The planned M5 test (a valid source item together with an item of the active list) was 404 also under the mutation, so a test that sends only the active list's item was added: a kill test must fail on the mutation's own effect.
 
+- Group settings (step 1g-4 review, 2026-12-10; FR-11, BR-02, BR-10, BR-16, LS-01, LS-02, NFR-08; ADR-010, ADR-011). The user confirmed the assistant's proposal; three choices were the assistant's own (one `PUT` of all fields, region time zones only, the schedule in every group response), marked "step 1g-4 review".
+
+  | Request | Body | Response | Who |
+  |---|---|---|---|
+  | `PUT /api/groups/{groupId}` | `{name, closeDayOfWeek, closeLocalTime, timeZone}` | 200, `group` | ADMIN |
+
+  - One `PUT` of all four fields, a full replacement; every field is required (step 1g-4 review). The client has one settings screen that saves everything at once; a partial `PATCH` would have to tell a missing field from a null one. There is no separate endpoint for the name or for the schedule.
+  - `group` = `{id, name, role, closeDayOfWeek, closeLocalTime, timeZone}`. It replaces `{id, name, role}` in every group response of this ADR: create, `GET /api/groups`, `GET /api/groups/{groupId}`, join, and this `PUT` (step 1g-4 review: one shape for the client; the list query reads three more columns of the row it already reads). The settings screen reads `GET /api/groups/{groupId}`. The `PUT` returns the caller's role, always `ADMIN`.
+  - `closeDayOfWeek`: the constant names `MONDAY` .. `SUNDAY` of `java.time.DayOfWeek`, case-sensitive (the `CHECK` of V1). A missing or null value, an unknown name (`"saturday"`), a number or a numeric string → 400 without `errors`, like `role` (ADR-005, wrong JSON types).
+  - `closeLocalTime`: a JSON string of exactly `HH:mm`, `00:00` .. `23:59`, two digits each (`^([01][0-9]|2[0-3]):[0-5][0-9]$`); no seconds: the close job runs once a minute and the UI picks minutes. Parsed by the service from a `String` field, not by Jackson's `LocalTime` deserializer, which also accepts `22:00:30`, fractions and array forms. Stored with seconds 0. A missing or null value, or any other string → 400 `errors[{field: "closeLocalTime", message: "must be a time in HH:mm format"}]`. A non-string → 400 without `errors` (ADR-005). In responses always `HH:mm`, formatted by the service (not `LocalTime.toString()`).
+  - `timeZone`: exactly one of `ZoneId.getAvailableZoneIds()`, case-sensitive: region ids such as `Asia/Jerusalem`, and the ids of that set such as `UTC` or `Etc/GMT-2` (step 1g-4 review). Strings that only `ZoneId.of` accepts (`+02:00`, `Z`, `UTC+2`, `GMT+02:00`) are rejected: a fixed offset has no daylight saving, so the close would move by an hour for half of the year. A missing or null value, or any other string → 400 `errors[{field: "timeZone", message: "must be a known time zone"}]`; a non-string → 400 without `errors`. Why it is checked on write: a value that `ZoneId.of` rejects makes the close of the group fail every minute (step 1g-1, the test with `Not/AZone`). Every id of the set fits `varchar(64)`. Known risk: a future JDK dropping an id; IANA keeps old ids as links, so this is not handled in the MVP.
+  - `name`: BR-16 as on create (`GroupName`).
+  - Field checks, before any database query; 400 with one `errors` entry, the first failed check in the order of fields `name`, `closeLocalTime`, `timeZone`. Messages are fixed texts, never the input.
+  - Order of errors: 401 → 400 (Jackson, non-numeric `groupId`) → 400 field checks → 404 (no group, not a member) → 403 (MEMBER, BR-02). No 409.
+  - In one transaction:
+    1. Steps 1 and 2 of membership changes: `GroupLock.lockAndReadCallerRole` (`for update of g`, then the role read again in a new statement). No row → 404.
+    2. Not ADMIN → 403.
+    3. Load the group (`findById`; the persistence context of this transaction holds no group, so this is a new statement after the lock).
+    4. All four values equal to the stored ones (the name after `strip()`, the time with seconds 0) → 200 without a write (`xmin` unchanged).
+    5. Otherwise set the changed fields; Hibernate writes one `update groups` at commit.
+  - A changed schedule applies to the next list (BR-10, ADR-011): the ACTIVE list keeps `startedAt`, `closesAt` and `revision` (ADR-010: its body and ETag do not change, a client polling with the old ETag still gets 304). Exactly: the schedule is read by the close under the group lock, so the change applies to the first list created by a close that locks the group after the change committed.
+  - Race with the close job (ADR-011): both lock the same `groups` row with `for update`.
+    - the settings first: the close waits at its step 1 and then reads the new schedule (a locking statement returns the latest version of the row), so the new list follows the new schedule;
+    - the close first: the settings wait; the list the close has just created keeps the old schedule's `closesAt`; the new schedule applies to the list after it.
+    - no deadlock: the settings take only the group lock (order group → list, ADR-011).
+  - Two ADMINs saving at the same moment: the second waits for the first and then overwrites it (last write wins). `groups.version` is not used: no `@Version`, not in the API (step 1g-4 review: a rare case in a family, and the screen shows the saved values after the 200). The column stays at 0; dropping it is not worth a migration. The javadoc of `Group` is updated.
+  - Name change: `GET /api/groups` orders by the new name (NFR-05); nothing else depends on the name.
+  - OpenAPI (NFR-08): 200 with the `group` schema (the day as an enum, the time with its `pattern`, an example zone), 400, 401, 403, 404 as Problem Details; `GroupApiDocsTest` is extended.
+  - Logs: no new lines. A 403 is logged at INFO as before (ADR-005); the close logs the new `closesAt` (ADR-011).
+  - Tests: exact body of the 200 and every column of `groups` after it; every 400 with its body and `xmin` of the group unchanged; 404 and 403 with `xmin` unchanged; the same values → 200 and `xmin` unchanged; after a change the active list's body and ETag are unchanged (304 with the old ETag); then the real close job at the old `closesAt` creates the next list with `closesAt` from the new schedule, including a zone other than `Asia/Jerusalem` across its daylight saving change; both orders of the race with the close (`PausingCloseProbe`, `LockHolder`), and an ADMIN demoted while the `PUT` waits for the group lock → 403; bounded waits.
+  - Mutation check (ADR-016), each killed by its effect: the zone checked with `ZoneId.of` instead of the set (`+02:00` → 200 instead of 400); no zone check (`Not/AZone` stored → 200 instead of 400, and the group's next close would fail); the decision taken on the role returned by the locking statement instead of the role read again (a demoted ADMIN → 200 instead of 403); the same values written anyway (`xmin` of the group changes).
+
 ## ADR-008: Concurrency on items
 Status: Accepted for the quantity delta, the status `PUT` and `revision` (steps 1e-1 and 1e-2, commits 26fc5f8 and 1b2da80); the `version` check of the edit Accepted (step 1e-3, commit 135a4c6)
 
@@ -360,11 +392,11 @@ Status: Accepted (step 1f, commit 672c4f7; details: step 1f review, 2026-12-09)
 - Why polling: simple and reliable on mobile networks; WebSocket on Android needs connection handling across background, Doze and network changes, too much work for a list that changes a few times a day. This replaces the WebSocket idea from the first discussion.
 
 ## ADR-011: Weekly close
-Status: Accepted for the close job (step 1g-1, commit e291bec); a changed schedule (FR-11) Planned for step 1g-4
+Status: Accepted for the close job (step 1g-1, commit e291bec); a changed schedule (FR-11) Planned for step 1g-4 (ADR-007 Group settings)
 
 - `closes_at` is stored on each list when it is created, computed from the group's day, local time and time zone with `java.time` (daylight saving handled). Default Saturday 22:00 `Asia/Jerusalem` (BR-10).
 - A `@Scheduled` job every minute closes every ACTIVE list with `closes_at <= now`, one transaction per group: archive the list, create the next empty one. Nothing is carried over (BR-11). The job is idempotent: the partial unique index (one ACTIVE list per group) and the status check make a second run a no-op.
-- A changed schedule (FR-11) applies to the next list, not the current one.
+- A changed schedule (FR-11) applies to the next list, not the current one: to the first list created by a close that locks the group after the change committed (ADR-007 Group settings, step 1g-4 review).
 - One backend instance in the MVP, so no distributed lock; with several instances, ShedLock or `SELECT ... FOR UPDATE SKIP LOCKED`.
 - Consequence: an item added a second before the close lands in the archived week; FR-19 copies it back.
 

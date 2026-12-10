@@ -96,7 +96,7 @@ Status: Accepted (step 1b, commit e51f873)
 - Alternatives: own email + password with own JWT (more code, more risk); phone number with SMS (cost, abuse protection); Google ID token from Credential Manager verified directly without Firebase (possible, but token refresh becomes our problem, and Firebase is needed for push later anyway).
 
 ## ADR-007: Authorization by group membership
-Status: Accepted for groups, members and invites (steps 1c and 1d, commits e17945a and 5a16cb2); the share link is Planned for step 3a; lists and items: view and add Accepted (step 1e-1, commit 26fc5f8), quantity delta and status Accepted (step 1e-2, commit 1b2da80), edit and delete with the author-or-ADMIN rule (BR-07) Accepted (step 1e-3, commit 135a4c6)
+Status: Accepted for groups, members and invites (steps 1c and 1d, commits e17945a and 5a16cb2); the share link is Planned for step 3a; lists and items: view and add Accepted (step 1e-1, commit 26fc5f8), quantity delta and status Accepted (step 1e-2, commit 1b2da80), edit and delete with the author-or-ADMIN rule (BR-07) Accepted (step 1e-3, commit 135a4c6); history Planned for step 1g-2
 
 - URLs are group-scoped: `/api/groups/{groupId}/...`. Every query that loads a group's data joins the caller's membership, so a non-member gets 404 (BR-01). ADMIN-only operations check the role and return 403 (BR-02). Author-or-ADMIN operations (BR-07) check the author and the role and return 403.
 - Why: the same IDOR protection as before (ownership in the query, not filtering after loading), adapted to groups instead of one owner.
@@ -248,6 +248,32 @@ Status: Accepted for groups, members and invites (steps 1c and 1d, commits e1794
     - the author check or the ADMIN flag always true, the version check or the same-values case removed, the status check removed in the edit or the delete.
   - While an edit or a delete waited for the list lock, `PUT .../members/{userId}/role` and `DELETE .../members/{userId}` by another ADMIN answered within 5 s, and the waiting request was blocked only by the list lock holder: a role change does not take the list lock, so there is no lock cycle (verified at step 1e-3).
 
+- History API (step 1g-2 review, 2026-12-10; FR-18, BR-11, BR-12, NFR-05, NFR-08). The three open choices were left to the assistant by the user; the assistant's recommendations were taken (marked "step 1g-2 review").
+
+  | Request | Body | Response | Who |
+  |---|---|---|---|
+  | `GET /api/groups/{groupId}/lists/archived` | | 200, `[{id, startedAt, closesAt, closedAt, notBoughtCount}]`, ordered by `closes_at desc, id desc` (NFR-05) | member |
+  | `GET /api/groups/{groupId}/lists/{listId}` | | 200, `{id, startedAt, closesAt, closedAt, items: [item]}`, items ordered as in the view (`ItemOrder`, NFR-05) | member |
+
+  - `item` as in the add (`ItemResponse`), all statuses. `closedAt` is never null in these responses (only ARCHIVED lists are returned). No `revision`: an archived list never changes again (BR-12), and the history has no ETag (below). A member of a group without archived weeks gets 200 `[]`; an archived week without items has `notBoughtCount` 0 and `items: []`.
+  - `notBoughtCount` (FR-18, BR-11): the number of the week's items with status `NEEDED`, counted in the database by a correlated `count(*)` subquery in the same statement as the weeks (partial index `ix_items_list_needed_name`); the items of the weeks are not loaded. Order by `closes_at desc, id desc` (index `ix_week_lists_group_closes_at`): `closes_at` is the planned moment, `closedAt` the actual one (ADR-011).
+  - No paging in the MVP (step 1g-2 review): about 52 weeks a year. If step 4b adds a limit, a keyset cursor (`?before=`, on `closes_at, id`) can be added without changing the shape of the response.
+  - The filter "All / Not bought / Bought" of FR-18 is applied by the client (step 1g-2 review): the week comes whole, it is small, switching is instant and works offline, and the API needs no parameter with its own error cases. The backend has no filter parameter; an unknown query parameter is ignored, as on every other endpoint.
+  - One week, only ARCHIVED (step 1g-2 review): the ACTIVE list on this path → the ordinary 404, like a missing list. The active list has one read path, `GET .../lists/active`, with its ETag rules (ADR-010); a client holding the id of a week that has since been closed gets that week here. The literal `archived` is a separate mapping, preferred by Spring MVC over the pattern `{listId}`; `{listId}` is a `long`, so a non-numeric id → 400 (ADR-005). `GET` on the path is new, so `PUT` and `DELETE` on it answer 405; the plan checks that no earlier test expects 404 for `GET .../lists/{listId}`.
+  - Access (BR-01), order of errors: 401 → 400 (non-numeric `groupId` or `listId`) → 404. A non-member, a missing group, a week of another group (also for a member of both groups), the ACTIVE list and a missing id get the same 404.
+  - List of weeks, one read-only transaction, no lock:
+    1. The caller's role: `findCallerRole(groupId, caller)` (ADR-007 edit and delete). No row → 404. Needed as a separate statement because an empty list of weeks is a valid answer for a member.
+    2. The weeks: native `select l.id, l.started_at, l.closes_at, l.closed_at, (select count(*) from items i where i.list_id = l.id and i.status = 'NEEDED') ... from week_lists l join memberships m on m.group_id = l.group_id and m.user_id = :caller where l.group_id = :groupId and l.status = 'ARCHIVED' order by l.closes_at desc, l.id desc`. Membership is in this statement too. How it is mapped (a record, an interface projection) is decided in the plan.
+  - One week, one read-only transaction, no lock:
+    1. Native `select l.* from week_lists l join memberships m on m.group_id = l.group_id and m.user_id = :caller where l.id = :listId and l.group_id = :groupId and l.status = 'ARCHIVED'`, mapped to `WeekList`. No row → 404.
+    2. The items, loaded lazily in a new statement, ordered by `ItemOrder`.
+  - Concurrency: reads only. Under Read Committed a removal from the group committed between the two statements is ordered after the read (the same reasoning as for the view); a close committed meanwhile only adds a week that the next read shows.
+  - No `ETag` and no `304` for the history (step 1g-2 review): a week is opened rarely and not polled (NFR-06 polls only the active list), and the body of an archived week can still change without `revision` when a user is deleted (`on delete set null` of `items.added_by` / `bought_by`, ADR-014), so a stable ETag would promise too much. No `Cache-Control` from the controller: Spring Security's default cache headers stay (they include `no-store`, ADR-010); the plan verifies them in the Spring Security source, and tests pin the exact headers of both 200s.
+  - OpenAPI (NFR-08): both operations list 200 with their schemas and 400, 401, 404 as Problem Details; `ListApiDocsTest` is extended.
+  - Logs: none. Reads, and handled 4xx are not logged (ADR-005). No names.
+  - Tests: the SQL log (as in step 1f) shows that the list of weeks runs the role statement and the weeks statement only, and selects no rows of `items` (the count is a subquery of the weeks statement); one week runs the list statement, then the items.
+  - Mutation check (ADR-016), each killed by its effect: without step 1 of the list of weeks (a non-member gets 200 `[]` instead of 404); without the membership join in the one-week statement (a non-member gets 200); `l.status = 'ARCHIVED'` turned into `(... or true)`, separately in the weeks statement (the ACTIVE list appears in the history) and in the one-week statement (the ACTIVE list is returned with 200).
+
 ## ADR-008: Concurrency on items
 Status: Accepted for the quantity delta, the status `PUT` and `revision` (steps 1e-1 and 1e-2, commits 26fc5f8 and 1b2da80); the `version` check of the edit Accepted (step 1e-3, commit 135a4c6)
 
@@ -287,6 +313,7 @@ Status: Accepted (step 1f, commit 672c4f7; details: step 1f review, 2026-12-09)
 - One rule decides: the plan checks in the Spring MVC source whether a `GET` returning an `ETag` is checked again after the body is built (`HttpEntityMethodProcessor` / `checkNotModified`), and whether Spring's `ETag` class parses by the rules above; Spring must never turn our 200 into a 304 by different parsing.
 - Not `ShallowEtagHeaderFilter`: it hashes the finished body, so every poll still reads the list and the items and serializes the JSON; it saves traffic, not database work.
 - OpenAPI (NFR-08): 304 listed without content; `If-None-Match` as a header parameter; `ETag` and `Cache-Control` headers on 200 and 304.
+- History (step 1g-2 review): no ETag and no 304 for archived weeks; see ADR-007 History API.
 - Later (L-04): FCM data messages ("list changed") to refresh in the background and show notifications.
 - Why polling: simple and reliable on mobile networks; WebSocket on Android needs connection handling across background, Doze and network changes, too much work for a list that changes a few times a day. This replaces the WebSocket idea from the first discussion.
 
@@ -305,7 +332,7 @@ Status: Accepted for the close job (step 1g-1, commit e291bec); a changed schedu
   - Close of one group, in one transaction, in this order:
     1. Lock the group row and read its schedule in the same statement: native `select g.id, g.close_day_of_week, g.close_local_time, g.time_zone from groups g where g.id = :groupId for update` (literal `for update`, as in ADR-007). A locking statement returns the latest version of the row it locks, so the schedule is the one of the locked row (step 1g-1 plan review). No row (the group was deleted meanwhile) → skip, nothing written.
     2. Lock the list in a new statement: native `select l.* from week_lists l where l.group_id = :groupId and l.status = 'ACTIVE' and l.closes_at <= :now for update of l`, mapped to `WeekList` — the same row lock that every item change takes (ADR-007, ADR-008). No row (already closed, or not due) → skip. After a wait PostgreSQL rechecks the condition on the latest version of the row (EvalPlanQual), so this is also the idempotency check.
-    3. `WeekList.archive(now)`: status not ACTIVE → an error (cannot happen after step 2); `status = ARCHIVED`, `closed_at = now`. `revision` is not changed (the archived list never changes again, BR-12; an ETag for history is decided at step 1g-2). Items stay as they are, NEEDED ones included (BR-11).
+    3. `WeekList.archive(now)`: status not ACTIVE → an error (cannot happen after step 2); `status = ARCHIVED`, `closed_at = now`. `revision` is not changed (the archived list never changes again, BR-12; the history has no ETag, ADR-007 History API, step 1g-2 review). Items stay as they are, NEEDED ones included (BR-11).
     4. Flush, then insert the new list: `WeekList.active(groupId, now, WeeklyClose.nextClosesAt(now, day, time, zone))` with the schedule from step 1. Why the flush: with `IDENTITY` keys Hibernate inserts at `persist`, while the update of the old list is written at flush, so without it the new ACTIVE row would come before the old one is ARCHIVED and break `uq_week_lists_one_active_per_group`. The plan verifies the order in the Hibernate source (`ActionQueue`).
   - `started_at` of the new list is the actual moment of the close (`now`, at most about a minute after the planned `closes_at`), not the planned moment (step 1g-1 review, user decision). `closed_at` of the old list is the same `now`.
   - Missed closes (the server was down): one archive and one new list whose `closes_at` is the next schedule moment strictly after `now`; no empty weeks are created for the missed ones (step 1g-1 review, user decision).

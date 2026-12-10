@@ -18,6 +18,7 @@ A shared weekly shopping list for a family or small group: an Android app and a 
 - Never commit or push. The developer reviews the diff and commits. Commit messages follow Conventional Commits; documentation changes go in a separate commit before the code that depends on them.
 - Write reports and long outputs to files, not only to the chat.
 - Tests: every business rule has a test that names its ID. Mutation checks only for lines that guard a real trap: security, concurrency, duplicates, the weekly close, time zones (ADR-016). A mutation counts as killed only when the test that checks its effect fails.
+- Mutation runs: restore the mutated file by editing it back, never by copying a backup (a copy keeps the older timestamp, and Maven's incremental compile keeps using the mutated class). Run `./mvnw clean` before the next mutation run and before the final `verify`.
 - Manual checks run on a real Android device; no emulator (NFR-10).
 - Language: code, comments, commit messages, docs and prompts in English. App UI strings in English, Hebrew and Russian, with RTL layout for Hebrew (ADR-013).
 

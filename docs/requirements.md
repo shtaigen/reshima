@@ -113,7 +113,7 @@ duplicate (BR-06).
 | ID | Requirement | Source |
 |---|---|---|
 | FR-18 [MVP] | **List archived weeks** of a group, newest first, and open one read-only with a filter: All, Not bought, Bought. Each week in the list shows how many items stayed not bought. | UB, PD (agreed in review) |
-| FR-19 [MVP] | **Copy items from an archived week** into the active list: selected items, or all not-bought items of that week in one action. Each copied item goes through the duplicate rule (BR-06) automatically: a duplicate raises the quantity only when the unit matches, otherwise it is added separately. | UB, PD (agreed in review) |
+| FR-19 [MVP] | **Copy items from an archived week** into the active list: selected items, or all not-bought items of that week in one action. Each copied item goes through the duplicate rule (BR-06) automatically: a duplicate raises the quantity only when the unit matches, otherwise it is added separately. If raising would make the quantity more than 9999 (BR-05), the copied item is added separately instead. | UB, PD (agreed in review; above 9999: step 1g-3 review) |
 | FR-20 [MVP] | **Weekly close**: when `closes_at` passes, the active list is archived and a new empty one starts (LS-02). Runs on the server, also when no one has the app open. | UB, agreed in review |
 
 ### Later (not in the MVP)

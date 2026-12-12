@@ -23,11 +23,13 @@ class ListGroupsTest extends GroupApiTest {
         createGroup(bob, "Other");   // Bob's only: Alice must not see it
 
         String expected = """
-                [{"id":%d,"name":"Alpha","role":"ADMIN"},
-                 {"id":%d,"name":"Beta","role":"ADMIN"},
-                 {"id":%d,"name":"Gamma","role":"MEMBER"},
-                 {"id":%d,"name":"Same","role":"ADMIN"},
-                 {"id":%d,"name":"Same","role":"ADMIN"}]""".formatted(alpha, beta, gamma, same1, same2);
+                [{"id":%d,"name":"Alpha","role":"ADMIN",%s},
+                 {"id":%d,"name":"Beta","role":"ADMIN",%s},
+                 {"id":%d,"name":"Gamma","role":"MEMBER",%s},
+                 {"id":%d,"name":"Same","role":"ADMIN",%s},
+                 {"id":%d,"name":"Same","role":"ADMIN",%s}]""".formatted(alpha, DEFAULT_SCHEDULE_JSON,
+                beta, DEFAULT_SCHEDULE_JSON, gamma, DEFAULT_SCHEDULE_JSON, same1, DEFAULT_SCHEDULE_JSON,
+                same2, DEFAULT_SCHEDULE_JSON);
         mvc.perform(bearer(get("/api/groups"), alice.token()))
                 .andExpect(status().isOk())
                 .andExpect(content().json(expected, JsonCompareMode.STRICT));

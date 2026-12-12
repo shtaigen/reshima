@@ -59,19 +59,51 @@ public class GroupService {
         Instant closesAt = WeeklyClose.nextClosesAt(now, DEFAULT_CLOSE_DAY, DEFAULT_CLOSE_TIME,
                 ZoneId.of(DEFAULT_TIME_ZONE));
         weekLists.save(WeekList.active(group.getId(), now, closesAt));
-        return new GroupResponse(group.getId(), group.getName(), Role.ADMIN);
+        return GroupRow.of(group, Role.ADMIN).toResponse();
     }
 
     /** FR-05. */
     @Transactional(readOnly = true)
     public List<GroupResponse> listOfCaller(long caller) {
-        return groups.findAllOfCaller(caller);
+        return groups.findAllOfCaller(caller).stream().map(GroupRow::toResponse).toList();
     }
 
     /** One group of the caller; 404 for a non-member and for a missing group alike (BR-01). */
     @Transactional(readOnly = true)
     public GroupResponse get(long caller, long groupId) {
-        return groups.findForCaller(groupId, caller).orElseThrow(NotFoundException::new);
+        return groups.findForCaller(groupId, caller).orElseThrow(NotFoundException::new).toResponse();
+    }
+
+    /**
+     * FR-11: {@code PUT /api/groups/{groupId}} (ADR-007 "Group settings"), in this order: the field checks
+     * before any query (name, time, zone; one {@code errors} entry); the group lock with the role read again
+     * (404); not ADMIN → 403; the group loaded in a new statement; the same values → no write; otherwise the
+     * changed fields (one {@code update groups} at commit). The schedule applies to the next list only: the
+     * close reads it under the same group lock (ADR-011); the ACTIVE list is not touched.
+     */
+    @Transactional
+    public GroupResponse updateSettings(long caller, long groupId, @Nullable String rawName, DayOfWeek day,
+                                        @Nullable String rawTime, @Nullable String rawZone) {
+        String name = GroupName.normalize(rawName);
+        GroupName.violation(name).ifPresent(message -> {
+            throw new InvalidFieldException("name", message);
+        });
+        LocalTime time = ScheduleInput.closeTime(rawTime)
+                .orElseThrow(() -> new InvalidFieldException("closeLocalTime", ScheduleInput.TIME_FORMAT));
+        if (!ScheduleInput.isAvailableZone(rawZone)) {
+            throw new InvalidFieldException("timeZone", ScheduleInput.UNKNOWN_ZONE);
+        }
+        String zone = rawZone;
+
+        Role callerRole = groupLock.lockAndReadCallerRole(groupId, caller);   // steps 1, 2 of ADR-007
+        if (callerRole != Role.ADMIN) {
+            throw new ForbiddenException();
+        }
+        Group group = groups.findById(groupId).orElseThrow();                  // exists: we hold its lock
+        if (!group.hasSettings(name, day, time, zone)) {
+            group.changeSettings(name, day, time, zone);
+        }
+        return GroupRow.of(group, callerRole).toResponse();
     }
 
     /** FR-08; 404 for a non-member and for a missing group alike (BR-01). */

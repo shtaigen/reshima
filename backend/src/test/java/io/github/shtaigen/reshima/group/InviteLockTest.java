@@ -112,7 +112,8 @@ class InviteLockTest extends GroupApiTest {
                 f.group(), f.joiner().id(), Timestamp.from(DEFAULT_NOW));
 
         assertThat(result.getResponse().getStatus()).isEqualTo(200);
-        JSONAssert.assertEquals("{\"id\":" + f.group() + ",\"name\":\"Locked\",\"role\":\"MEMBER\"}", body(result), true);
+        JSONAssert.assertEquals("{\"id\":" + f.group() + ",\"name\":\"Locked\",\"role\":\"MEMBER\","
+                + DEFAULT_SCHEDULE_JSON + "}", body(result), true);
         assertThat(count("select count(*) from memberships where group_id = ? and user_id = ?", f.group(), f.joiner().id()))
                 .isEqualTo(1);
     }

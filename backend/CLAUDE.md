@@ -53,6 +53,11 @@ Java 21, Spring Boot 4.2, PostgreSQL 18, Flyway (ADR-002). Root `CLAUDE.md` rule
 - One `revision + 1` per copy, however many items it creates or raises (ADR-008). A copied item raises the first NEEDED item with the same normalized name and unit, or is added separately.
 - `copyItems` loops over a snapshot of the selected source items, never over `source.items`. New items have no id before the flush; `FIRST_ADDED` sorts them last (`nullsLast`).
 
+## Group settings (ADR-007 "Group settings")
+- `PUT /api/groups/{groupId}`: field checks first, then `GroupLock` (steps 1 and 2), not ADMIN → 403, then `findById`. The same values mean no write (no setter call, `xmin` unchanged). No `@Version`; `groups.version` stays 0.
+- The schedule applies to the next list only: never touch the ACTIVE list. The close reads the schedule under the same group lock (ADR-011).
+- Zones only from `ScheduleInput.AVAILABLE_ZONES` (never `ZoneId.of` for input). The time is parsed and formatted only by `ScheduleInput` (`HH:mm`); every group response is built by `GroupRow.toResponse()`.
+
 ## Weekly close (ADR-011 "Close job")
 - `WeeklyCloseJob.run()` (`@Scheduled`, fixed delay one minute) reads the due groups without a lock; each group is closed by `WeekListCloser.close` in its own transaction (a separate bean: no self-invocation). A failing group is logged at ERROR and does not stop the run.
 - Lock order group → list: `GroupScheduleRepository.lockById` (literal `for update`, also reads the schedule), then `WeekListRepository.lockDue` (literal `for update of l`). Never the reverse, never `@Lock`. `list/` maps the schedule columns itself (`GroupSchedule`) and imports nothing from `group/`.

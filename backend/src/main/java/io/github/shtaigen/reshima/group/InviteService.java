@@ -85,7 +85,7 @@ public class InviteService {
         if (memberships.findCallerRole(groupId, caller).isEmpty()) {                             // step 3
             memberships.save(new Membership(groupId, caller, Role.MEMBER, now));                 // step 4
         }
-        return groups.findForCaller(groupId, caller).orElseThrow();
+        return groups.findForCaller(groupId, caller).orElseThrow().toResponse();
     }
 
     private Instant now() {

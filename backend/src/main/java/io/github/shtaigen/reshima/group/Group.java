@@ -13,8 +13,10 @@ import java.time.Instant;
 import java.time.LocalTime;
 
 /**
- * Row of {@code groups} (V1). {@code version} is mapped as a plain column: no operation edits a group in
- * step 1c (FR-11 comes later).
+ * Row of {@code groups} (V1). The settings {@code PUT} (FR-11) changes the name and the schedule.
+ * {@code version} is mapped as a plain column and stays unused: no {@code @Version}, not in the API; two ADMINs
+ * saving at the same moment → the second waits for the group lock and overwrites the first (last write wins,
+ * ADR-007 "Group settings"). Hibernate writes it back unchanged (0) with every {@code update groups}.
  */
 @Entity
 @Table(name = "groups")
@@ -60,5 +62,39 @@ class Group {
 
     String getName() {
         return name;
+    }
+
+    DayOfWeek getCloseDayOfWeek() {
+        return closeDayOfWeek;
+    }
+
+    LocalTime getCloseLocalTime() {
+        return closeLocalTime;
+    }
+
+    String getTimeZone() {
+        return timeZone;
+    }
+
+    /** ADR-007 "Group settings" step 4: all four values equal to the stored ones (the name already stripped). */
+    boolean hasSettings(String name, DayOfWeek closeDayOfWeek, LocalTime closeLocalTime, String timeZone) {
+        return this.name.equals(name) && this.closeDayOfWeek == closeDayOfWeek
+                && this.closeLocalTime.equals(closeLocalTime) && this.timeZone.equals(timeZone);
+    }
+
+    /** Step 5: sets the fields that differ; Hibernate writes one {@code update groups} at commit. */
+    void changeSettings(String name, DayOfWeek closeDayOfWeek, LocalTime closeLocalTime, String timeZone) {
+        if (!this.name.equals(name)) {
+            this.name = name;
+        }
+        if (this.closeDayOfWeek != closeDayOfWeek) {
+            this.closeDayOfWeek = closeDayOfWeek;
+        }
+        if (!this.closeLocalTime.equals(closeLocalTime)) {
+            this.closeLocalTime = closeLocalTime;
+        }
+        if (!this.timeZone.equals(timeZone)) {
+            this.timeZone = timeZone;
+        }
     }
 }

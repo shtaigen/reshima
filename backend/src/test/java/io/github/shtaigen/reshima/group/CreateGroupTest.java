@@ -34,7 +34,8 @@ class CreateGroupTest extends GroupApiTest {
         assertThat(result.getResponse().getHeader("Location")).isEqualTo("/api/groups/" + id);
         assertThat(MediaType.parseMediaType(result.getResponse().getContentType())).isEqualTo(MediaType.APPLICATION_JSON);
         org.skyscreamer.jsonassert.JSONAssert.assertEquals(
-                "{\"id\":" + id + ",\"name\":\"Family\",\"role\":\"ADMIN\"}", body(result), true);
+                "{\"id\":" + id + ",\"name\":\"Family\",\"role\":\"ADMIN\"," + DEFAULT_SCHEDULE_JSON + "}",
+                body(result), true);
 
         Map<String, Object> group = jdbc.queryForMap(
                 "select name, close_day_of_week, close_local_time::text as t, time_zone, version from groups where id = ?", id);

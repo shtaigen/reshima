@@ -39,7 +39,8 @@ class JoinTest extends GroupApiTest {
     }
 
     String groupJson(Fixture f, Role role) {
-        return "{\"id\":" + f.group() + ",\"name\":\"Home\",\"role\":\"" + role.name() + "\"}";
+        return "{\"id\":" + f.group() + ",\"name\":\"Home\",\"role\":\"" + role.name() + "\","
+                + DEFAULT_SCHEDULE_JSON + "}";
     }
 
     // --- success ---

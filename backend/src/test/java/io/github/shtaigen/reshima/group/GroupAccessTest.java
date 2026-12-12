@@ -30,8 +30,8 @@ class GroupAccessTest extends GroupApiTest {
         assertThat(nonMember).isEqualTo(missing);
 
         getGroup(admin, group).andExpect(status().isOk())
-                .andExpect(content().json("{\"id\":" + group + ",\"name\":\"Private\",\"role\":\"ADMIN\"}",
-                        JsonCompareMode.STRICT));
+                .andExpect(content().json("{\"id\":" + group + ",\"name\":\"Private\",\"role\":\"ADMIN\","
+                        + DEFAULT_SCHEDULE_JSON + "}", JsonCompareMode.STRICT));
     }
 
     @Test

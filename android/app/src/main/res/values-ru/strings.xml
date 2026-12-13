@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Reshima</string>
+    <string name="my_groups_title">Мои группы</string>
+    <string name="my_groups_empty">Пока нет групп</string>
+    <string name="settings_title">Настройки</string>
+    <string name="action_back">Назад</string>
+    <string name="settings_language">Язык приложения</string>
+    <string name="language_system">Как в системе</string>
+</resources>

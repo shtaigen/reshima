@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and lower. Without effect, because allowBackup="false" already disables backup there;
+     it exists so that lint DataExtractionRules passes without a suppression (ADR-012 "Backup"). -->
+<full-backup-content>
+    <exclude domain="root" path="./" />
+    <exclude domain="external" path="./" />
+</full-backup-content>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Lint warnings are errors (app/build.gradle.kts, warningsAsErrors). Every entry here needs a reason. -->
+<lint>
+    <!-- targetSdk 36 while compileSdk is 37 is deliberate: the behaviour changes of 37 cannot be checked
+         on our phones; revisit in Phase 4 (ADR-012). -->
+    <issue id="OldTargetApi" severity="informational" />
+    <!-- Versions are chosen in ADR-012 at each step; a new upstream release must not turn CI red overnight. -->
+    <issue id="GradleDependency" severity="informational" />
+    <issue id="AndroidGradlePluginVersion" severity="informational" />
+    <issue id="NewerVersionAvailable" severity="informational" />
+</lint>

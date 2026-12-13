@@ -3,6 +3,7 @@
 
 # Shell scripts must keep LF, or they fail on Linux.
 mvnw text eol=lf
+gradlew text eol=lf
 *.sh text eol=lf
 
 # Windows scripts keep CRLF.

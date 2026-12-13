@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Window theme only; Compose draws with MaterialTheme (ui/theme/Theme.kt).
+         AppCompat theme because MainActivity extends AppCompatActivity (ADR-012, ADR-013). -->
+    <style name="Theme.Reshima" parent="Theme.AppCompat.DayNight.NoActionBar" />
+</resources>

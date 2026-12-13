@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12 and higher: exclude everything from every backup and transfer (ADR-012 "Backup").
+     A directory rule applies to all files and subdirectories; "./" is the domain's own directory
+     (developer.android.com/identity/data/autobackup). file, database and sharedpref lie inside root;
+     the device_* domains inside device_root. A section that is missing would mean "transfer everything". -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" path="./" />
+        <exclude domain="device_root" path="./" />
+        <exclude domain="external" path="./" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="root" path="./" />
+        <exclude domain="device_root" path="./" />
+        <exclude domain="external" path="./" />
+    </device-transfer>
+    <cross-platform-transfer platform="ios">
+        <exclude domain="root" path="./" />
+        <exclude domain="device_root" path="./" />
+        <exclude domain="external" path="./" />
+    </cross-platform-transfer>
+</data-extraction-rules>

@@ -434,20 +434,43 @@ Status: Accepted for the close job (step 1g-1, commit e291bec); a changed schedu
     - `or true` in the candidates survived at first: step 2 checks the time again under the lock, so no data changes; the only effect is that every run locks every group with an ACTIVE list and logs a DEBUG skip for each. The test "a run with nothing due writes nothing" now runs with the job's logger at DEBUG and kills it.
 
 ## ADR-012: Android stack
-Status: Planned
+Status: Planned (details: step 2a review, 2026-12-13)
 
-- Kotlin, Jetpack Compose, Material 3, single activity, Navigation Compose.
+- Kotlin, Jetpack Compose, Material 3, single activity.
 - Architecture: MVVM with unidirectional data flow (ViewModel exposes `StateFlow` of a sealed UI state; events go up).
-- Network: Retrofit + OkHttp + kotlinx.serialization; an OkHttp interceptor adds the Firebase ID token.
+- Network: Retrofit + OkHttp + kotlinx.serialization; an OkHttp interceptor adds the Firebase ID token (step 2b).
 - Cache: Room for the last loaded lists (read offline); writes need a connection in the MVP (L-05 later). Moved to the Google Play phase by ADR-018.
-- Dependency injection: Hilt.
+- Dependency injection: Hilt, annotation processing with KSP (kapt is incompatible with AGP 9 built-in Kotlin).
 - Tests: JUnit, coroutines test, Turbine for flows, Compose UI tests. Manual checks on real devices; no emulator (NFR-10).
-- Versions (Kotlin, AGP, Compose BOM, minSdk, targetSdk) are taken from official sources and Google Play's current target API requirement at the step that creates the project.
+- Versions (checked 2026-12-13, step 2a review; the plan re-checks each one and names the source):
+  - Android Gradle plugin 9.5.3 (latest patch of 9.5, October 2026; needs Gradle 9.6.0+, JDK 17+, compiles up to API 37). Gradle wrapper 9.9.4 (gradle.org/releases, 2026-12-10).
+  - Kotlin 2.4.21 (2026-10-08) through AGP 9 built-in Kotlin: no `org.jetbrains.kotlin.android` plugin; the Compose compiler plugin `org.jetbrains.kotlin.plugin.compose` with the same version. Not Kotlin 2.5.0 (released 2026-12-02): no KSP release confirmed for it yet; revisit when KSP and Hilt support it. The plan shows from the AGP documentation how the Kotlin version is pinned with built-in Kotlin, and the KSP version that matches Kotlin 2.4.21.
+  - Compose BOM 2026.12.00 (Compose UI and Foundation 1.13.1, Material 3 1.5.0, stable on 2026-12-02); the plan confirms the mapping on the BOM mapping page.
+  - Hilt 2.60.1 (its Gradle plugin needs AGP 9.0+).
+  - Navigation 3, stable 1.2.2 (2026-11-18), not Navigation Compose 2.x: the Navigation release page marks that library as in maintenance mode (critical fixes only, no new features). The plan names the artifacts for ViewModels scoped to a navigation entry and for Hilt ViewModels with Navigation 3, from official documentation.
+  - Firebase BoM 35.3.0 (2026-12-09; Firebase Auth 25.0.0; most Firebase SDKs need API 24+). Credential Manager 1.6.0 with `credentials-play-services-auth` and Google `googleid` for sign-in (step 2b).
+- SDK levels:
+  - `minSdk` 26 (Android 8.0). Firebase needs 24; 26 keeps the app installable on older phones if it goes to Google Play. The oldest family phone runs Android 13 Go edition (API 33), the development phone (Galaxy A35) Android 14 (API 34).
+  - `targetSdk` 36: required by Google Play for new apps and updates since 2026-08-31. Not 37 yet: its behaviour changes cannot be checked on our phones (Android 13 and 14); revisit in Phase 4.
+  - `compileSdk` 37 (Android 17, stable since 2026-06-16; supported by AGP 9.5).
+  - Behaviour changes of target 35 and 36 apply only on Android 15+, which none of our phones run: the app is edge-to-edge from the start (`enableEdgeToEdge()`, insets handled by Compose), so it looks the same on newer phones.
+- Project layout:
+  - One Gradle module `:app` (one developer; modules can be split later). `namespace` = application id `io.github.shtaigen.shoppinglist` (ADR-018).
+  - Packages by feature: `ui/theme`, `ui/navigation`, `feature/<screen>`; `data/` from step 2b.
+  - All versions in the Gradle version catalog `android/gradle/libs.versions.toml`; no version numbers in build files.
+  - Own Gradle wrapper in `android/` (the JAR committed); `gradlew` committed as executable and kept in LF by `.gitattributes`.
+- Firebase config: the plugin `com.google.gms.google-services`; `google-services.json` moves from the repository root to `android/app/` and is committed (ADR-019). The build checks that the file matches the application id.
+- Scope of step 2a: the project skeleton, a Hilt `Application`, one `Activity`, Material 3 theme, Navigation 3 with two placeholder screens ("My groups" and "Settings" with the language choice, ADR-013), strings in three languages, `android/CLAUDE.md`, CI. No sign-in, network or Firebase Auth calls: those are step 2b.
+- CI: `.github/workflows/android.yml`, path filter `android/**` and the workflow file; ubuntu-latest, JDK 21, `gradle/actions/setup-gradle` with wrapper validation; `./gradlew assembleDebug lintDebug testDebugUnitTest`. No emulator and no instrumented tests in CI (NFR-10). Lint warnings are reviewed in the plan; the plan decides which are errors.
+- Manual check: install from Android Studio on the Galaxy A35 over USB; switch the three languages; Hebrew mirrors the layout.
+- Step 2b reminder: check Google sign-in also on the Android 13 Go edition phone (Credential Manager through Google Play services on a Go device).
 
 ## ADR-013: Languages and RTL
-Status: Planned
+Status: Planned (details: step 2a review, 2026-12-13)
 
-- String resources in `values` (English), Hebrew (the exact resource qualifier checked when the project is created) and `values-ru`. In-app language choice with the per-app language API.
+- String resources in `values` (English), `values-iw` (Hebrew) and `values-ru`. Hebrew uses the legacy code `iw`: Android lint's LocaleFolder check rejects `values-he` (the plan confirms this in the lint source or documentation).
+- `android:supportsRtl="true"` in the manifest.
+- In-app language choice with the per-app language API: `AppCompatDelegate.setApplicationLocales`, which hands the choice to the system `LocaleManager` on Android 13+ and stores it itself on older versions (minSdk 26). The locale config is generated by AGP (`generateLocaleConfig`), so the system settings list the same three languages. "System default" is an option besides the three languages.
 - Layout uses start/end, never left/right; RTL is checked on a device for every screen.
 - Item names are stored and shown as typed; mixed-direction text is isolated so "2 חלב" and "milk" render correctly in any UI language.
 

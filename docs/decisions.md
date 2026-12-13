@@ -9,7 +9,7 @@ Many decisions repeat proven decisions of the previous project (Support Manageme
 They are restated here, because this file is the only source of truth for this project.
 
 ## ADR-001: Monorepo
-Status: Planned
+Status: Accepted (backend since step 1a, `android/` since step 2a, commit 2e97e70)
 
 - Decision: one repository with `backend/`, `android/`, `docs/`, `docker-compose.yml`, a root `CLAUDE.md` and one `CLAUDE.md` per module.
 - Why: one developer; a feature goes through API and app together; one link for reviewers; one place for AI rules and CI. GitHub Actions path filters keep the backend and Android jobs independent.
@@ -434,7 +434,7 @@ Status: Accepted for the close job (step 1g-1, commit e291bec); a changed schedu
     - `or true` in the candidates survived at first: step 2 checks the time again under the lock, so no data changes; the only effect is that every run locks every group with an ACTIVE list and logs a DEBUG skip for each. The test "a run with nothing due writes nothing" now runs with the job's logger at DEBUG and kills it.
 
 ## ADR-012: Android stack
-Status: Planned (details: step 2a review, 2026-12-13)
+Status: Accepted for the skeleton (step 2a, commit 2e97e70; details: step 2a review, 2026-12-13). Network, Room and the test libraries for flows and UI are Planned for their steps.
 
 - Kotlin, Jetpack Compose, Material 3, single activity.
 - Architecture: MVVM with unidirectional data flow (ViewModel exposes `StateFlow` of a sealed UI state; events go up).
@@ -471,9 +471,14 @@ Status: Planned (details: step 2a review, 2026-12-13)
 - CI: `.github/workflows/android.yml`, path filter `android/**` and the workflow file; ubuntu-latest, JDK 21, `gradle/actions/setup-gradle` with wrapper validation; `./gradlew assembleDebug lintDebug testDebugUnitTest`. No emulator and no instrumented tests in CI (NFR-10). Lint warnings are reviewed in the plan; the plan decides which are errors.
 - Manual check: install from Android Studio on the Galaxy A35 over USB; switch the three languages; Hebrew mirrors the layout.
 - Step 2b reminder: check Google sign-in also on the Android 13 Go edition phone (Credential Manager through Google Play services on a Go device).
+- Step 2a result (commit 2e97e70, prompts/2a-report.md): `./gradlew assembleDebug lintDebug testDebugUnitTest` passes locally and in CI (first `android` run green, 2 min 23 s, 63 tasks); 14 JVM tests (`AppLanguageTest`, `SettingsViewModelTest`, `BackStackTest`); lint 0 errors, 0 warnings, 4 hints (`OldTargetApi`, `NewerVersionAvailable`, downgraded in `app/lint.xml` with reasons). `buildEnvironment` shows KGP `2.2.10 -> 2.4.21` (AGP's built-in default aligned by the Compose plugin in the root `plugins {}` block). Hilt 2.61 with KSP 2.3.15 compiles against Kotlin 2.4.21 without warnings. The APK has `minSdkVersion 26`, `targetSdkVersion 36`, locales `en` (default), `iw`, `ru` only, and the labels "Reshima" / "רשימה" / "Reshima"; the manifest has `allowBackup=false`, `dataExtractionRules`, `fullBackupContent`, `supportsRtl=true`.
+- Found during the build: Compose 1.13.1 needs compileSdk 37.1 (AAR metadata, above); `rememberSaveableStateHolderNavEntryDecorator` lives in `androidx.navigation3.runtime` (navigation3 1.2.2 sources); Navigation 3 `NavDisplay` rejects an empty back stack and disables its back handler on the start screen, so back there is handled by the system (`popUnlessRoot` guards the direct calls).
+- Manual check (2026-12-13, Galaxy A35, Android 14, 12 steps, all passed): start screen edge-to-edge; Settings and back (toolbar arrow and system back); back on the start screen leaves the app without a crash; Hebrew switches the text and mirrors the layout (title and texts on the right, back arrow on the right pointing right, radio buttons right of the labels, settings icon at the top left); the choice survives an app restart; the launcher label follows the system language ("Reshima" with the phone in Russian); Russian, English and System default work, System default survives a restart.
+- One UI 6.1 (Samsung) "App languages" screen: it lists our three languages plus regional variants it adds itself ("English (United States)", "Русский (Россия)", "עברית (ישראל)"); no library languages appear. The app declares only `en`, `iw`, `ru`; a regional variant uses the same resources.
+- Later (not in 2a): Gradle suggests the configuration cache; decide when build time matters.
 
 ## ADR-013: Languages and RTL
-Status: Planned (details: step 2a review, 2026-12-13)
+Status: Accepted (step 2a, commit 2e97e70). Bidirectional isolation of item names is Planned for the list screens (step 2d).
 
 - String resources in `values` (English), `values-iw` (Hebrew) and `values-ru`. Hebrew uses the legacy code `iw`: Android lint's LocaleFolder check rejects `values-he` (the plan confirms this in the lint source or documentation).
 - `android:supportsRtl="true"` in the manifest.
@@ -531,7 +536,7 @@ Status: Planned (2026-11-21)
 - Consequence: step 1h (account deletion) and Room cache move from Phases 1-3 to Phase 4. The Google Play developer account can still be registered early.
 
 ## ADR-019: Firebase config file in the repository
-Status: Planned (2026-12-07)
+Status: Accepted (step 2a, commit 2e97e70: `android/app/google-services.json` committed, the root copy removed)
 
 - Context: the Android app needs `google-services.json` to build. It holds the Firebase project id and number, the app id, the Android API key and the OAuth client ids (Android and Web). The repository is public.
 - Decision: commit the file at `android/app/google-services.json` (the folder is created at step 2a). `.gitignore` ignores the file in every other place, so a stray downloaded copy is never committed by mistake.

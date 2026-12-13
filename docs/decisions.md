@@ -454,7 +454,7 @@ Status: Planned (details: step 2a review, 2026-12-13)
 - SDK levels:
   - `minSdk` 26 (Android 8.0). Firebase needs 24; 26 keeps the app installable on older phones if it goes to Google Play. The oldest family phone runs Android 13 Go edition (API 33), the development phone (Galaxy A35) Android 14 (API 34).
   - `targetSdk` 36: required by Google Play for new apps and updates since 2026-08-31. Not 37 yet: its behaviour changes cannot be checked on our phones (Android 13 and 14); revisit in Phase 4.
-  - `compileSdk` 37 (Android 17, stable since 2026-06-16; supported by AGP 9.5).
+  - `compileSdk` 37.1 (Android 17 with minor API level 1; AGP 9.5 form `compileSdk { version = release(37) { minorApiLevel = 1 } }`). 37 at first, corrected during the step 2a build: Compose 1.13.1 (BOM 2026.12.00) declares `minCompileSdk=37` and `minCompileMinorSdk=1` in its AAR metadata, so `checkDebugAarMetadata` fails against platform 37.0. 37.1 is the minimum Compose needs, not the newest minor (37.2): compileSdk only selects the APIs the code compiles against; runtime behaviour follows `targetSdk` (36). The developer installs "Android SDK Platform 37.1" in the SDK Manager; the CI image ships it.
   - Behaviour changes of target 35 and 36 apply only on Android 15+, which none of our phones run: the app is edge-to-edge from the start (`enableEdgeToEdge()`, insets handled by Compose), so it looks the same on newer phones.
 - Project layout:
   - One Gradle module `:app` (one developer; modules can be split later). `namespace` = application id `io.github.shtaigen.shoppinglist` (ADR-018).

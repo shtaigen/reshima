@@ -32,6 +32,20 @@ android {
 
     buildFeatures {
         compose = true
+        // ADR-012: the backend address is BuildConfig.API_BASE_URL, per build type.
+        buildConfig = true
+    }
+
+    buildTypes {
+        debug {
+            // The backend on the development computer, reached over USB with
+            // `adb reverse tcp:8080 tcp:8080`; cleartext is allowed only in src/debug (ADR-012).
+            buildConfigField("String", "API_BASE_URL", "\"http://localhost:8080/\"")
+        }
+        release {
+            // `.invalid` never resolves (RFC 2606): no release build talks to a guessed host. Real host: step 3a.
+            buildConfigField("String", "API_BASE_URL", "\"https://reshima.invalid/\"")
+        }
     }
 
     androidResources {
@@ -62,6 +76,19 @@ dependencies {
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
     implementation(libs.kotlinx.serialization.core)
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services.auth)
+    implementation(libs.googleid)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.auth)
+    implementation(libs.retrofit)
+    implementation(libs.retrofit.converter.kotlinx.serialization)
+    implementation(libs.okhttp)
+    implementation(libs.kotlinx.coroutines.play.services)
 
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.turbine)
+    testImplementation(libs.okhttp.mockwebserver3)
 }

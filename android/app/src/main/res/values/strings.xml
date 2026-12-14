@@ -8,6 +8,27 @@
     <string name="action_back">Back</string>
     <string name="settings_language">App language</string>
     <string name="language_system">System default</string>
+    <!-- Step 2b: sign-in, network errors, "My groups", "Create group", sign out (ADR-012). -->
+    <string name="sign_in_subtitle">A shared weekly shopping list</string>
+    <string name="sign_in_with_google">Sign in with Google</string>
+    <string name="sign_in_expired">Your sign-in has expired. Please sign in again.</string>
+    <string name="sign_in_no_google_account">No Google account on this phone. Add one in the phone settings and try again.</string>
+    <string name="sign_in_failed">Sign-in failed. Try again.</string>
+    <string name="error_server_unavailable">The server is temporarily unavailable. Try again later.</string>
+    <string name="error_no_connection">No connection to the server.</string>
+    <string name="error_general">Something went wrong.</string>
+    <string name="action_retry">Retry</string>
+    <string name="role_admin">Admin</string>
+    <string name="role_member">Member</string>
+    <string name="create_group">Create group</string>
+    <string name="create_group_name_label">Group name</string>
+    <string name="create_group_name_too_long">The name is too long.</string>
+    <string name="create_group_name_invalid">The name is not valid.</string>
+    <string name="action_create">Create</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="settings_account">Account</string>
+    <string name="sign_out">Sign out</string>
+    <string name="loading">Loading</string>
     <!-- Each language is shown by its own name in every UI language (ADR-013). -->
     <string name="language_english" translatable="false">English</string>
     <string name="language_hebrew" translatable="false">עברית</string>

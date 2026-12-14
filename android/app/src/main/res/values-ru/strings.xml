@@ -7,4 +7,25 @@
     <string name="action_back">Назад</string>
     <string name="settings_language">Язык приложения</string>
     <string name="language_system">Как в системе</string>
+    <!-- Step 2b: sign-in, network errors, "My groups", "Create group", sign out (ADR-012). -->
+    <string name="sign_in_subtitle">Общий список покупок на неделю</string>
+    <string name="sign_in_with_google">Войти через Google</string>
+    <string name="sign_in_expired">Срок входа истёк. Войдите снова.</string>
+    <string name="sign_in_no_google_account">На телефоне нет аккаунта Google. Добавьте его в настройках телефона и попробуйте снова.</string>
+    <string name="sign_in_failed">Не удалось войти. Попробуйте снова.</string>
+    <string name="error_server_unavailable">Сервер временно недоступен. Попробуйте позже.</string>
+    <string name="error_no_connection">Нет соединения с сервером.</string>
+    <string name="error_general">Что-то пошло не так.</string>
+    <string name="action_retry">Повторить</string>
+    <string name="role_admin">Администратор</string>
+    <string name="role_member">Участник</string>
+    <string name="create_group">Создать группу</string>
+    <string name="create_group_name_label">Название группы</string>
+    <string name="create_group_name_too_long">Слишком длинное название.</string>
+    <string name="create_group_name_invalid">Недопустимое название.</string>
+    <string name="action_create">Создать</string>
+    <string name="action_cancel">Отмена</string>
+    <string name="settings_account">Аккаунт</string>
+    <string name="sign_out">Выйти из аккаунта</string>
+    <string name="loading">Загрузка</string>
 </resources>

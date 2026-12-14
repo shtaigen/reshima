@@ -6,7 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** ADR-012 navigation: back never empties the back stack (NavDisplay rejects an empty one). */
+/** ADR-012 navigation: the back stack never empties (NavDisplay rejects an empty one); the root follows the session. */
 class BackStackTest {
     @Test
     fun `ADR-012 back from Settings returns to My groups`() {
@@ -21,5 +21,50 @@ class BackStackTest {
         assertFalse(backStack.popUnlessRoot())
         assertFalse(backStack.popUnlessRoot())
         assertEquals(listOf<NavKey>(MyGroupsKey), backStack)
+    }
+
+    /** Fails as soon as any single change leaves the list empty. */
+    private class NeverEmptyBackStack(vararg keys: NavKey) : ArrayList<NavKey>(keys.toList()) {
+        override fun removeAt(index: Int): NavKey = super.removeAt(index).also { check(isNotEmpty()) { "emptied" } }
+    }
+
+    @Test
+    fun `ADR-012 resetTo leaves only the key and never empties the stack`() {
+        val backStack = NeverEmptyBackStack(MyGroupsKey, SettingsKey)
+        backStack.resetTo(SignInKey)
+        assertEquals(listOf<NavKey>(SignInKey), backStack)
+    }
+
+    @Test
+    fun `ADR-012 resetTo with a single key works and with the same key changes nothing`() {
+        val backStack = NeverEmptyBackStack(SignInKey)
+        backStack.resetTo(MyGroupsKey)
+        assertEquals(listOf<NavKey>(MyGroupsKey), backStack)
+        backStack.resetTo(MyGroupsKey)
+        assertEquals(listOf<NavKey>(MyGroupsKey), backStack)
+    }
+
+    @Test
+    fun `FR-02 signing out from Settings leaves only the sign-in screen`() {
+        val backStack = NeverEmptyBackStack(MyGroupsKey, SettingsKey)
+        backStack.followSession(signedIn = false)
+        assertEquals(listOf<NavKey>(SignInKey), backStack)
+    }
+
+    @Test
+    fun `FR-01 signing in replaces the sign-in screen with My groups`() {
+        val backStack = NeverEmptyBackStack(SignInKey)
+        backStack.followSession(signedIn = true)
+        assertEquals(listOf<NavKey>(MyGroupsKey), backStack)
+    }
+
+    @Test
+    fun `ADR-012 a stack that already matches the session is kept`() {
+        val signedIn = NeverEmptyBackStack(MyGroupsKey, SettingsKey)
+        signedIn.followSession(signedIn = true)
+        assertEquals(listOf<NavKey>(MyGroupsKey, SettingsKey), signedIn)
+        val signedOut = NeverEmptyBackStack(SignInKey)
+        signedOut.followSession(signedIn = false)
+        assertEquals(listOf<NavKey>(SignInKey), signedOut)
     }
 }

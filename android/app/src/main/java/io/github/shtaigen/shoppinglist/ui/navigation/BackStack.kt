@@ -14,3 +14,25 @@ fun MutableList<NavKey>.popUnlessRoot(): Boolean {
     removeAt(lastIndex)
     return true
 }
+
+/**
+ * Makes [key] the only entry. The new key is added before the others are removed, so the stack is
+ * never empty, not even between two changes (NavDisplay rejects an empty back stack).
+ */
+fun MutableList<NavKey>.resetTo(key: NavKey) {
+    if (size == 1 && first() == key) return
+    add(key)
+    while (size > 1) removeAt(0)
+}
+
+/**
+ * Navigation follows the Firebase session (ADR-012 step 2b): signed out → only the sign-in screen;
+ * signed in while the sign-in screen is the root → "My groups". Otherwise the stack is kept.
+ */
+fun MutableList<NavKey>.followSession(signedIn: Boolean) {
+    val onSignIn = firstOrNull() == SignInKey
+    when {
+        signedIn && onSignIn -> resetTo(MyGroupsKey)
+        !signedIn && !onSignIn -> resetTo(SignInKey)
+    }
+}

@@ -7,4 +7,25 @@
     <string name="action_back">חזרה</string>
     <string name="settings_language">שפת האפליקציה</string>
     <string name="language_system">ברירת המחדל של המערכת</string>
+    <!-- Step 2b: sign-in, network errors, "My groups", "Create group", sign out (ADR-012). -->
+    <string name="sign_in_subtitle">רשימת קניות שבועית משותפת</string>
+    <string name="sign_in_with_google">כניסה עם Google</string>
+    <string name="sign_in_expired">תוקף הכניסה פג. יש להיכנס שוב.</string>
+    <string name="sign_in_no_google_account">אין חשבון Google בטלפון הזה. יש להוסיף חשבון בהגדרות הטלפון ולנסות שוב.</string>
+    <string name="sign_in_failed">הכניסה נכשלה. אפשר לנסות שוב.</string>
+    <string name="error_server_unavailable">השרת אינו זמין כרגע. אפשר לנסות שוב מאוחר יותר.</string>
+    <string name="error_no_connection">אין חיבור לשרת.</string>
+    <string name="error_general">משהו השתבש.</string>
+    <string name="action_retry">לנסות שוב</string>
+    <string name="role_admin">מנהל</string>
+    <string name="role_member">חבר</string>
+    <string name="create_group">יצירת קבוצה</string>
+    <string name="create_group_name_label">שם הקבוצה</string>
+    <string name="create_group_name_too_long">השם ארוך מדי.</string>
+    <string name="create_group_name_invalid">השם אינו תקין.</string>
+    <string name="action_create">יצירה</string>
+    <string name="action_cancel">ביטול</string>
+    <string name="settings_account">חשבון</string>
+    <string name="sign_out">יציאה מהחשבון</string>
+    <string name="loading">טעינה</string>
 </resources>

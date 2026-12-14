@@ -435,7 +435,7 @@ Status: Accepted for the close job (step 1g-1, commit e291bec); a changed schedu
     - `or true` in the candidates survived at first: step 2 checks the time again under the lock, so no data changes; the only effect is that every run locks every group with an ACTIVE list and logs a DEBUG skip for each. The test "a run with nothing due writes nothing" now runs with the job's logger at DEBUG and kills it.
 
 ## ADR-012: Android stack
-Status: Accepted for the skeleton (step 2a, commit 2e97e70; details: step 2a review, 2026-12-13). Sign-in, network, "My groups" and "Create group" Accepted (step 2b, commit cd6d640; the check on the Android 13 Go edition phone is deferred); Room and Compose UI tests are Planned for their steps.
+Status: Accepted for the skeleton (step 2a, commit 2e97e70; details: step 2a review, 2026-12-13). Sign-in, network, "My groups" and "Create group" Accepted (step 2b, commit cd6d640; the check on the Android 13 Go edition phone is deferred). The group screen and members (step 2c-1) Planned; invites and join (step 2c-2) and group settings (step 2c-3) Planned. Room and Compose UI tests are Planned for their steps.
 
 - Kotlin, Jetpack Compose, Material 3, single activity.
 - Architecture: MVVM with unidirectional data flow (ViewModel exposes `StateFlow` of a sealed UI state; events go up).
@@ -492,6 +492,30 @@ Status: Accepted for the skeleton (step 2a, commit 2e97e70; details: step 2a rev
   - Step 2b result (commit cd6d640, prompts/2b-report.md): `./gradlew assembleDebug lintDebug testDebugUnitTest` passes (64 tasks); `assembleRelease` (unsigned) passes. 63 JVM tests (49 new). Lint 0 errors, 0 warnings, the same 4 hints as step 2a; the first run found `StateFlowValueCalledInComposition` in `AppNavigation` (the session read with `.value` during composition), fixed with `collectAsStateWithLifecycle()`, not suppressed. Mutations: M1 (no once-only limit) killed (`ProtocolException` after 20 follow-ups; the test asserts 2 requests and 1 refresh); M2 (503 mapped to 401) killed by three tests; M3 (no origin check) killed by the other-host and other-port tests. `aapt2`: `networkSecurityConfig` only in the debug manifest; `API_BASE_URL` is `http://localhost:8080/` in debug and `https://reshima.invalid/` in release. The assistant wrapped four Kotlin lines longer than 120 characters before the commit.
   - Found during the step: `firebase-auth` 25.0.0 merges `ACCESS_NETWORK_STATE`, `USE_BIOMETRIC`, `USE_FINGERPRINT` (androidx.biometric) and `READ_GSERVICES` (recaptcha) into the manifest. Not changed in step 2b; decided with the Data safety form in the Google Play phase (ADR-017).
   - Manual check (2026-12-14, Galaxy A35, Android 14, local backend over `adb reverse`), all passed: the sign-in screen; a cancelled picker shows nothing; sign-in opens "My groups" with the empty state (the first live request with a real Firebase ID token: the backend fetched the Google keys and created the user); create group: 51 characters disable "Create", "  Дом  " is created as "Дом" with the role Admin; a force-stop keeps the user signed in; the backend stopped → "No connection to the server." in the dialog and on the list, no sign-out, "Retry" after the restart shows the list; sign out → the sign-in screen, back leaves the app, signing in again shows the group; Hebrew mirrors the four screens. Deferred by the developer: sign-in on the Android 13 Go edition phone.
+- Step 2c: split (step 2c review, 2026-12-14, user decision): 2c-1 the group screen and members (FR-08..FR-10, BR-03); 2c-2 invites and join with a code (FR-06, FR-07); 2c-3 group settings (FR-11, BR-10). Members come first: a second member for the manual checks is added to the local database with SQL (below), so invites are not needed to check roles. Until step 2d, tapping a group in "My groups" opens the group screen; from step 2d the tap opens the active list, and the group screen is reached from an action in the list's top bar.
+- Step 2c-1: the group screen and members (step 2c-1 review, 2026-12-14; FR-08, FR-09, FR-10, BR-02, BR-03, NFR-04, NFR-07; ADR-005, ADR-007). The user confirmed the assistant's proposal. Planned.
+  - Scope: tapping a group opens the group screen: the group name, the caller's role, the members (FR-08), role change (FR-09), removing a member and leaving the group (FR-10, BR-03). Invites and join are step 2c-2, settings step 2c-3. No new libraries.
+  - Data: `data/groups` gets `GET /api/groups/{groupId}`, `GET /api/groups/{groupId}/members`, `PUT /api/groups/{groupId}/members/{userId}/role` with the body `{"role":"ADMIN"}` or `{"role":"MEMBER"}`, and `DELETE /api/groups/{groupId}/members/{userId}` (ADR-007). A new `data/me` reads `GET /api/me`; the screen uses only `id`, to find the caller's row by `userId` (ADR-006; members carry no emails). The screen loads the group, the members and `/api/me` together; if any of them fails, it shows one error with "Retry".
+  - Errors: `ApiError` becomes a sealed type with three new cases: `NOT_FOUND` (404), `FORBIDDEN` (403) and `Conflict(code)` (409), where `code` is the extension member `code` of the Problem Details body (ADR-005), or null when the body is missing or cannot be parsed. Parsing stays in `toApiError()`, the one place that maps HTTP errors. The screens of step 2b keep their behaviour (a 404, 403 or 409 there is the general error, as before).
+  - Roles (the server decides, BR-02, NFR-04; the client hides what would be refused):
+    - everyone: the members with name and role, the caller's row marked "(you)"; "Leave group";
+    - ADMIN only: a menu on each row. Another member's row: "Make admin" or "Make member" (the role it does not have), and "Remove from group". The caller's own row: "Make member" only (self-demotion, allowed while another ADMIN remains, ADR-007).
+    - MEMBER: no row menus.
+  - Confirmation dialogs before removing a member, leaving and demoting oneself. When the caller is the only member, the leave dialog says that the group will be deleted with its lists and invites (BR-03).
+  - After success: a role change reloads the group and the members (a self-demotion hides the ADMIN menus); a removal reloads the members; leaving returns to "My groups", which loads the list again.
+  - Error texts by status and `code` (NFR-07):
+
+    | Case | English | Russian | Hebrew |
+    |---|---|---|---|
+    | 409 `LAST_ADMIN` | A group must keep at least one admin. | В группе должен остаться хотя бы один администратор. | בקבוצה חייב להישאר לפחות מנהל אחד. |
+    | 404 (the caller was removed or the group was deleted) | This group is no longer available. | Группа больше недоступна. | הקבוצה כבר לא זמינה. |
+    | 403 (the caller was demoted while the screen was open) | You are no longer an admin of this group. | Вы больше не администратор этой группы. | אינך מנהל/ת של הקבוצה הזו יותר. |
+
+    A 404 shows its text and returns to "My groups". A 403 shows its text and reloads the screen. A 409 with another or no `code` shows the general error. 401, 503, no connection and other errors as in step 2b.
+  - Tests (JVM, CI): `toApiError()` for 404, 403, 409 with `LAST_ADMIN`, 409 without a body and with a broken body (the tests of 401 and 503 stay); the repository against MockWebServer: exact paths, methods and the `PUT` body; the ViewModel with Turbine: loading and each error, the ADMIN and MEMBER menus, the "(you)" row, the leave text for the only member, the return after leaving and after a 404, the menus after a self-demotion. No Compose UI tests (as in step 2b).
+  - Mutations: none (ADR-016): the server enforces roles and BR-03; the client has no locks, time or duplicates. The same as step 2a.
+  - Manual check on the Galaxy A35 with the local backend over `adb reverse`. A test member is added to the local database with SQL (a `users` row with a made-up `firebase_uid` and a `memberships` row): nobody can sign in as that user, but the developer can act on it. Steps: the tap opens the group screen with "(you)"; promote and demote the test member; as the only ADMIN demote oneself → `LAST_ADMIN`; with the test member ADMIN demote oneself → the menus disappear (the MEMBER view), the role restored with SQL; remove the test member; the caller's membership deleted with SQL, then an action → "This group is no longer available." and the return; the only member leaves a separate test group → the warning, the group disappears; every new screen in Hebrew. The assistant gives the SQL at each step.
+  - Deferred to the two-device checks (ADR-016): what the other person sees when they are removed or demoted while their group screen is open.
 - Later (not in 2a): Gradle suggests the configuration cache; decide when build time matters.
 
 ## ADR-013: Languages and RTL
@@ -524,6 +548,7 @@ Status: Planned
   - mutation checks only for lines that guard a real trap (security, concurrency, duplicates, the weekly close, time zones), not for every line;
   - one ADR section per step, results recorded in a few lines;
   - steps can be larger when the risk is low (screens without new rules).
+  - manual checks use one phone (the developer's Galaxy A35) wherever possible: a second participant is simulated in the local database with SQL. Checks that need two devices or two signed-in people at the same time are recorded as a debt in the handoff and done together later (user decision, 2026-12-14).
 - Kotlin code is written with the agent; every rule it relies on is explained in the plan review, so the code can be defended in an interview.
 
 ## ADR-017: Release on Google Play

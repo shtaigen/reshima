@@ -125,6 +125,39 @@ class MyGroupsViewModelTest {
             assertCreateError(ApiError.OTHER, CreateError.OTHER)
         }
 
+    @Test
+    fun `ADR-012 step 2b behaviour stays - 404, 403 and 409 on load are the general error`() =
+        runTest {
+            val errors = listOf(ApiError.NOT_FOUND, ApiError.FORBIDDEN, ApiError.Conflict(null), ApiError.Conflict("X"))
+            for (error in errors) {
+                repository.myGroupsResults += ApiResult.Failure(error)
+                val viewModel = MyGroupsViewModel(repository)
+                testScheduler.advanceUntilIdle()
+                assertEquals(error.toString(), MyGroupsUiState.Error(LoadError.OTHER), viewModel.uiState.value)
+            }
+        }
+
+    @Test
+    fun `ADR-012 step 2b behaviour stays - 404, 403 and 409 on create are the general error`() =
+        runTest {
+            assertCreateError(ApiError.NOT_FOUND, CreateError.OTHER)
+            assertCreateError(ApiError.FORBIDDEN, CreateError.OTHER)
+            assertCreateError(ApiError.Conflict(null), CreateError.OTHER)
+        }
+
+    @Test
+    fun `FR-10 ADR-012 a GroupsChanged result loads the list again`() =
+        runTest {
+            repository.myGroupsResults += ApiResult.Success(listOf(group(1, "Home"), group(2, "Solo")))
+            repository.myGroupsResults += ApiResult.Success(listOf(group(1, "Home")))
+            val viewModel = MyGroupsViewModel(repository)
+            testScheduler.advanceUntilIdle()
+            viewModel.onGroupsChanged()
+            testScheduler.advanceUntilIdle()
+            assertEquals(MyGroupsUiState.Content(listOf(group(1, "Home"))), viewModel.uiState.value)
+            assertEquals(2, repository.myGroupsCalls)
+        }
+
     private fun kotlinx.coroutines.test.TestScope.assertCreateError(apiError: ApiError, expected: CreateError) {
         repository.myGroupsResults += ApiResult.Success(emptyList())
         repository.createResults += ApiResult.Failure(apiError)

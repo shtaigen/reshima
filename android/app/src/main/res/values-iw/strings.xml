@@ -28,4 +28,26 @@
     <string name="settings_account">חשבון</string>
     <string name="sign_out">יציאה מהחשבון</string>
     <string name="loading">טעינה</string>
+    <!-- Step 2c-1: the group screen and members (ADR-012). -->
+    <string name="group_your_role">התפקיד שלך: %1$s</string>
+    <string name="group_members">חברי הקבוצה</string>
+    <string name="member_you">(את/ה)</string>
+    <string name="member_actions">פעולות עבור %1$s</string>
+    <string name="action_make_admin">הפיכה למנהל</string>
+    <string name="action_make_member">הפיכה לחבר</string>
+    <string name="action_remove_member">הסרה מהקבוצה</string>
+    <string name="action_leave_group">יציאה מהקבוצה</string>
+    <string name="action_remove">הסרה</string>
+    <string name="action_leave">יציאה</string>
+    <string name="action_ok">אישור</string>
+    <string name="remove_member_title">להסיר מהקבוצה?</string>
+    <string name="remove_member_text">ל־%1$s לא תהיה עוד גישה לרשימות של הקבוצה.</string>
+    <string name="leave_group_title">לצאת מהקבוצה?</string>
+    <string name="leave_group_text">לא תהיה לך עוד גישה לרשימות של הקבוצה.</string>
+    <string name="leave_group_only_member_text">את/ה החבר/ה היחיד/ה. הקבוצה תימחק יחד עם הרשימות וההזמנות שלה.</string>
+    <string name="demote_self_title">להפסיק להיות מנהל/ת?</string>
+    <string name="demote_self_text">לא תוכל/י יותר לנהל את חברי הקבוצה.</string>
+    <string name="error_last_admin">בקבוצה חייב להישאר לפחות מנהל אחד.</string>
+    <string name="error_group_gone">הקבוצה כבר לא זמינה.</string>
+    <string name="error_not_admin">אינך מנהל/ת של הקבוצה הזו יותר.</string>
 </resources>

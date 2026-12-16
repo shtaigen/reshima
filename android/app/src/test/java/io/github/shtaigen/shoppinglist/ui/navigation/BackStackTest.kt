@@ -67,4 +67,21 @@ class BackStackTest {
         signedOut.followSession(signedIn = false)
         assertEquals(listOf<NavKey>(SignInKey), signedOut)
     }
+
+    @Test
+    fun `ADR-012 push adds a group screen, and a double tap does not stack it twice`() {
+        val backStack = mutableListOf<NavKey>(MyGroupsKey)
+        backStack.push(GroupKey(7))
+        backStack.push(GroupKey(7))
+        assertEquals(listOf(MyGroupsKey, GroupKey(7)), backStack)
+        backStack.push(GroupKey(8))
+        assertEquals(listOf(MyGroupsKey, GroupKey(7), GroupKey(8)), backStack)
+    }
+
+    @Test
+    fun `ADR-012 back from the group screen returns to My groups`() {
+        val backStack = mutableListOf<NavKey>(MyGroupsKey, GroupKey(7))
+        assertTrue(backStack.popUnlessRoot())
+        assertEquals(listOf<NavKey>(MyGroupsKey), backStack)
+    }
 }

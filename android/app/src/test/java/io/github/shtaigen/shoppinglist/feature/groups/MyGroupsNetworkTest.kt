@@ -11,8 +11,12 @@ import io.github.shtaigen.shoppinglist.data.network.NetworkModule
 import io.github.shtaigen.shoppinglist.data.network.apiRetrofit
 import io.github.shtaigen.shoppinglist.testing.MainDispatcherRule
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.After
@@ -50,7 +54,7 @@ class MyGroupsNetworkTest {
             val retrofit = apiRetrofit(apiBase, ApiTestServer.client(apiBase, tokens), NetworkModule.provideJson())
             val loaded = CompletableDeferred<Unit>()
             val network = NetworkGroupsRepository(retrofit.create(GroupsApi::class.java))
-            // Signals when the real call has returned, so the state is checked after it, not by a timeout.
+            // Signals when the real call has returned (the request reached the server and came back).
             val repository =
                 object : GroupsRepository by network {
                     override suspend fun myGroups(): ApiResult<List<Group>> =
@@ -58,8 +62,13 @@ class MyGroupsNetworkTest {
                 }
             val viewModel = MyGroupsViewModel(repository)
             loaded.await()
-            testScheduler.advanceUntilIdle()
-            assertEquals(MyGroupsUiState.Error(LoadError.UNAVAILABLE), viewModel.uiState.value)
+            // The ViewModel resumes on the OkHttp callback thread and sets its state after the call has
+            // returned, so wait for the state itself, in real time (a 401 mapping stays Loading and times out).
+            val state =
+                withContext(Dispatchers.Default) {
+                    withTimeout(5_000) { viewModel.uiState.first { it != MyGroupsUiState.Loading } }
+                }
+            assertEquals(MyGroupsUiState.Error(LoadError.UNAVAILABLE), state)
             assertEquals(0, tokens.refreshCalls.get())
             assertEquals(0, tokens.expiredSessionEnds.get())
         }

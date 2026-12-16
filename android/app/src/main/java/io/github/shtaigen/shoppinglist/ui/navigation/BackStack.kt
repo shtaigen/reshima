@@ -16,6 +16,14 @@ fun MutableList<NavKey>.popUnlessRoot(): Boolean {
 }
 
 /**
+ * Adds [key] unless it is already on top, so a double tap does not stack the same screen twice
+ * (ADR-012 step 2c-1; equal keys would also share one content key in NavDisplay).
+ */
+fun MutableList<NavKey>.push(key: NavKey) {
+    if (lastOrNull() != key) add(key)
+}
+
+/**
  * Makes [key] the only entry. The new key is added before the others are removed, so the stack is
  * never empty, not even between two changes (NavDisplay rejects an empty back stack).
  */

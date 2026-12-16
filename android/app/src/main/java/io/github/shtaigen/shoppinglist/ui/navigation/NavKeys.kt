@@ -13,3 +13,7 @@ data object MyGroupsKey : NavKey
 
 @Serializable
 data object SettingsKey : NavKey
+
+/** The group screen (ADR-012 step 2c-1); one entry per group id. */
+@Serializable
+data class GroupKey(val groupId: Long) : NavKey

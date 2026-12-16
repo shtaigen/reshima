@@ -62,6 +62,9 @@ class MyGroupsViewModel @Inject constructor(
 
     fun onRetry() = load()
 
+    /** The group screen reported a left or deleted group (a Navigation 3 result, ADR-012 step 2c-1). */
+    fun onGroupsChanged() = load()
+
     private fun load() {
         _uiState.value = MyGroupsUiState.Loading
         viewModelScope.launch {
@@ -75,7 +78,13 @@ class MyGroupsViewModel @Inject constructor(
                             ApiError.UNAUTHORIZED -> MyGroupsUiState.Loading
                             ApiError.UNAVAILABLE -> MyGroupsUiState.Error(LoadError.UNAVAILABLE)
                             ApiError.NO_CONNECTION -> MyGroupsUiState.Error(LoadError.NO_CONNECTION)
-                            ApiError.BAD_REQUEST, ApiError.OTHER -> MyGroupsUiState.Error(LoadError.OTHER)
+                            // Step 2b behaviour: 404, 403 and 409 are the general error here.
+                            ApiError.BAD_REQUEST,
+                            ApiError.NOT_FOUND,
+                            ApiError.FORBIDDEN,
+                            is ApiError.Conflict,
+                            ApiError.OTHER,
+                            -> MyGroupsUiState.Error(LoadError.OTHER)
                         }
                 }
         }
@@ -119,7 +128,12 @@ class MyGroupsViewModel @Inject constructor(
                             ApiError.BAD_REQUEST -> CreateError.NAME_INVALID
                             ApiError.UNAVAILABLE -> CreateError.UNAVAILABLE
                             ApiError.NO_CONNECTION -> CreateError.NO_CONNECTION
-                            ApiError.OTHER -> CreateError.OTHER
+                            // Step 2b behaviour: 404, 403 and 409 are the general error here.
+                            ApiError.NOT_FOUND,
+                            ApiError.FORBIDDEN,
+                            is ApiError.Conflict,
+                            ApiError.OTHER,
+                            -> CreateError.OTHER
                         }
                     _createState.value = state.copy(inProgress = false, error = error)
                 }

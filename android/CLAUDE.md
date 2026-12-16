@@ -18,8 +18,20 @@ The Android app of Reshima: Kotlin, Jetpack Compose, Material 3, one `:app` modu
     end an expired session), both implemented by `FirebaseAuthRepository` over Firebase Auth and Credential Manager.
   - `data/network`: `AuthInterceptor`, `TokenAuthenticator`, `ApiResult` / `toApiError()`, `NetworkModule`
     (one `Json` with `ignoreUnknownKeys`, one `OkHttpClient`, one `Retrofit`).
-  - `data/<feature>` (now `data/groups`): the Retrofit service, the `@Serializable` models, a repository returning `ApiResult`.
+  - `data/<feature>` (now `data/groups`, `data/me`): the Retrofit service, the `@Serializable` models, a repository
+    returning `ApiResult`. `data/me` models `GET /api/me` as `{id}` only: never keep or log the email (NFR-02).
+- Errors (ADR-012 step 2c-1): `ApiError` is sealed: `UNAUTHORIZED`, `BAD_REQUEST`, `FORBIDDEN` (403), `NOT_FOUND`
+  (404), `Conflict(code)` (409), `UNAVAILABLE` (503), `NO_CONNECTION`, `OTHER`. `toApiError()` is the only place that
+  maps HTTP errors and the only reader of an error body: the 409 `code` member of the Problem Details (ADR-005), null
+  when missing or not a JSON string. Known codes are constants in `ConflictCodes`. A `when` over `ApiError` lists every
+  case (no `else`), so a new case is a compile error at every screen.
 - Navigation follows the session (`followSession`): screens never navigate on sign-in or sign-out themselves.
+- A screen opened from a list is pushed with `push(key)` (no duplicate on a double tap). A result for the entry below
+  goes through the Navigation 3 `ResultEventBus` (`sendResult` before the pop, `ResultEffect` in the entry below),
+  never through a singleton of our own. A key with an argument reaches its ViewModel by Hilt assisted injection
+  (`@HiltViewModel(assistedFactory = ...)`, `hiltViewModel<VM, Factory>(creationCallback = ...)`).
+- People's names inside a sentence are wrapped with `isolated(name)` (FSI ... PDI, ADR-013); built from code points,
+  because lint `BidiSpoofing` rejects bidi control characters in source text.
 - MVVM: a ViewModel exposes a sealed UI state in a `StateFlow`; events go up as function calls. ViewModels are `@HiltViewModel`, obtained with `hiltViewModel()` inside a Navigation 3 entry.
 - Navigation keys are `@Serializable` `NavKey`s. Back never empties the back stack (`popUnlessRoot`).
 - Platform APIs (for example `AppCompatDelegate`) sit behind an interface, so ViewModels are tested on the JVM.

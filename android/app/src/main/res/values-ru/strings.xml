@@ -28,4 +28,26 @@
     <string name="settings_account">Аккаунт</string>
     <string name="sign_out">Выйти из аккаунта</string>
     <string name="loading">Загрузка</string>
+    <!-- Step 2c-1: the group screen and members (ADR-012). -->
+    <string name="group_your_role">Ваша роль: %1$s</string>
+    <string name="group_members">Участники</string>
+    <string name="member_you">(вы)</string>
+    <string name="member_actions">Действия: %1$s</string>
+    <string name="action_make_admin">Сделать администратором</string>
+    <string name="action_make_member">Сделать участником</string>
+    <string name="action_remove_member">Удалить из группы</string>
+    <string name="action_leave_group">Выйти из группы</string>
+    <string name="action_remove">Удалить</string>
+    <string name="action_leave">Выйти</string>
+    <string name="action_ok">ОК</string>
+    <string name="remove_member_title">Удалить из группы?</string>
+    <string name="remove_member_text">%1$s потеряет доступ к спискам этой группы.</string>
+    <string name="leave_group_title">Выйти из группы?</string>
+    <string name="leave_group_text">Вы потеряете доступ к спискам этой группы.</string>
+    <string name="leave_group_only_member_text">Вы единственный участник. Группа будет удалена вместе со списками и приглашениями.</string>
+    <string name="demote_self_title">Перестать быть администратором?</string>
+    <string name="demote_self_text">Вы больше не сможете управлять участниками этой группы.</string>
+    <string name="error_last_admin">В группе должен остаться хотя бы один администратор.</string>
+    <string name="error_group_gone">Группа больше недоступна.</string>
+    <string name="error_not_admin">Вы больше не администратор этой группы.</string>
 </resources>

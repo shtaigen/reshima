@@ -7,6 +7,7 @@ import dagger.hilt.components.SingletonComponent
 import io.github.shtaigen.shoppinglist.BuildConfig
 import io.github.shtaigen.shoppinglist.data.auth.TokenProvider
 import io.github.shtaigen.shoppinglist.data.groups.GroupsApi
+import io.github.shtaigen.shoppinglist.data.me.MeApi
 import javax.inject.Qualifier
 import javax.inject.Singleton
 import kotlinx.serialization.json.Json
@@ -47,6 +48,10 @@ object NetworkModule {
     @Provides
     @Singleton
     fun provideGroupsApi(retrofit: Retrofit): GroupsApi = retrofit.create(GroupsApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideMeApi(retrofit: Retrofit): MeApi = retrofit.create(MeApi::class.java)
 }
 
 /**

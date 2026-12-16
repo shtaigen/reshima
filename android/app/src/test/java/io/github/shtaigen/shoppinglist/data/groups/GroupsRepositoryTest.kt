@@ -4,6 +4,7 @@ import io.github.shtaigen.shoppinglist.data.auth.FakeTokenProvider
 import io.github.shtaigen.shoppinglist.data.network.ApiError
 import io.github.shtaigen.shoppinglist.data.network.ApiResult
 import io.github.shtaigen.shoppinglist.data.network.ApiTestServer
+import io.github.shtaigen.shoppinglist.data.network.ConflictCodes
 import io.github.shtaigen.shoppinglist.data.network.NetworkModule
 import io.github.shtaigen.shoppinglist.data.network.apiRetrofit
 import kotlinx.coroutines.test.runTest
@@ -15,7 +16,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
 
-/** FR-04, FR-05, ADR-007 group shape, ADR-012 step 2b JSON (`ignoreUnknownKeys`). */
+/** FR-04, FR-05, FR-08..FR-10, ADR-007 shapes and paths, ADR-012 steps 2b and 2c-1 JSON (`ignoreUnknownKeys`). */
 class GroupsRepositoryTest {
     private lateinit var server: MockWebServer
     private val tokens = FakeTokenProvider()
@@ -35,6 +36,9 @@ class GroupsRepositoryTest {
         val retrofit = apiRetrofit(apiBase, ApiTestServer.client(apiBase, tokens), NetworkModule.provideJson())
         return NetworkGroupsRepository(retrofit.create(GroupsApi::class.java))
     }
+
+    private fun avi(role: String) =
+        """{"userId":12,"displayName":"Avi","role":"$role","joinedAt":"2026-12-08T10:01:00Z"}"""
 
     private fun json(body: String, code: Int = 200) =
         MockResponse(code = code, headers = headersOf("Content-Type", "application/json"), body = body)
@@ -122,5 +126,111 @@ class GroupsRepositoryTest {
             server.close()
             assertEquals(ApiResult.Failure(ApiError.NO_CONNECTION), repository.myGroups())
             assertEquals(0, tokens.expiredSessionEnds.get())
+        }
+
+    @Test
+    fun `BR-01 ADR-007 one group is read from its path`() =
+        runTest {
+            server.enqueue(
+                json(
+                    """{"id":7,"name":"Home","role":"MEMBER","closeDayOfWeek":"SATURDAY","closeLocalTime":"22:00",
+                       "timeZone":"Asia/Jerusalem"}""",
+                ),
+            )
+            assertEquals(
+                ApiResult.Success(Group(7, "Home", GroupRole.MEMBER, "SATURDAY", "22:00", "Asia/Jerusalem")),
+                repository().group(7),
+            )
+            val request = server.takeRequest()
+            assertEquals("GET", request.method)
+            assertEquals("/api/groups/7", request.target)
+        }
+
+    @Test
+    fun `FR-08 ADR-007 the members are read and unknown fields ignored`() =
+        runTest {
+            server.enqueue(
+                json(
+                    """[{"userId":1,"displayName":"Alice","role":"ADMIN","joinedAt":"2026-12-08T10:00:00Z"},
+                       {"userId":12,"displayName":"אבי","role":"MEMBER","joinedAt":"2026-12-08T10:01:00Z",
+                       "future":{"x":1}}]""",
+                ),
+            )
+            assertEquals(
+                ApiResult.Success(
+                    listOf(
+                        Member(1, "Alice", GroupRole.ADMIN, "2026-12-08T10:00:00Z"),
+                        Member(12, "אבי", GroupRole.MEMBER, "2026-12-08T10:01:00Z"),
+                    ),
+                ),
+                repository().members(7),
+            )
+            val request = server.takeRequest()
+            assertEquals("GET", request.method)
+            assertEquals("/api/groups/7/members", request.target)
+        }
+
+    @Test
+    fun `FR-09 ADR-007 a role change puts the role and reads the member`() =
+        runTest {
+            server.enqueue(json(avi("MEMBER")))
+            assertEquals(
+                ApiResult.Success(Member(12, "Avi", GroupRole.MEMBER, "2026-12-08T10:01:00Z")),
+                repository().changeRole(7, 12, GroupRole.MEMBER),
+            )
+            val request = server.takeRequest()
+            assertEquals("PUT", request.method)
+            assertEquals("/api/groups/7/members/12/role", request.target)
+            assertEquals("""{"role":"MEMBER"}""", request.body?.utf8())
+        }
+
+    @Test
+    fun `FR-09 ADR-007 make admin sends ADMIN`() =
+        runTest {
+            server.enqueue(json(avi("ADMIN")))
+            repository().changeRole(7, 12, GroupRole.ADMIN)
+            assertEquals("""{"role":"ADMIN"}""", server.takeRequest().body?.utf8())
+        }
+
+    @Test
+    fun `FR-10 ADR-007 a removal deletes the member and a 204 is success`() =
+        runTest {
+            server.enqueue(MockResponse(code = 204))
+            assertEquals(ApiResult.Success(Unit), repository().removeMember(7, 12))
+            val request = server.takeRequest()
+            assertEquals("DELETE", request.method)
+            assertEquals("/api/groups/7/members/12", request.target)
+        }
+
+    @Test
+    fun `BR-03 ADR-005 a 409 LAST_ADMIN through the real client keeps its code`() =
+        runTest {
+            server.enqueue(
+                MockResponse(
+                    code = 409,
+                    headers = headersOf("Content-Type", "application/problem+json"),
+                    body =
+                        """{"title":"Conflict","status":409,"detail":"A group must keep at least one admin.",""" +
+                            """"code":"LAST_ADMIN"}""",
+                ),
+            )
+            assertEquals(
+                ApiResult.Failure(ApiError.Conflict(ConflictCodes.LAST_ADMIN)),
+                repository().removeMember(7, 1),
+            )
+        }
+
+    @Test
+    fun `BR-01 ADR-005 a 404 and a 403 from the server keep their kinds`() =
+        runTest {
+            val problem = headersOf("Content-Type", "application/problem+json")
+            server.enqueue(
+                MockResponse(code = 404, headers = problem, body = """{"status":404,"detail":"Not found."}"""),
+            )
+            server.enqueue(
+                MockResponse(code = 403, headers = problem, body = """{"status":403,"detail":"Access is denied."}"""),
+            )
+            assertEquals(ApiResult.Failure(ApiError.NOT_FOUND), repository().group(7))
+            assertEquals(ApiResult.Failure(ApiError.FORBIDDEN), repository().changeRole(7, 12, GroupRole.ADMIN))
         }
 }
